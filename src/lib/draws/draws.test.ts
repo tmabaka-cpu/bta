@@ -8,6 +8,8 @@ import {
   groupStandings,
   knockoutFinishes,
   knockoutLayout,
+  mixedFinishes,
+  roundRobinFinishes,
   recordGroupResult,
   recordKnockoutResult,
   roundRobinSchedule,
@@ -78,10 +80,10 @@ describe("knockout", () => {
     expect(aOf(d, "KO-R2-M1")).toEqual([p1, y]);
     d = recordKnockoutResult(d, "KO-R2-M1", { winnerId: y, sets: [{ a: 4, b: 6 }, { a: 3, b: 6 }] });
     const f = knockoutFinishes(d);
-    expect(f.get(y)).toBe("W");
-    expect(f.get(p1)).toBe("F");
-    expect(f.get(x)).toBe("SF");
-    expect(f.get(p2)).toBe("SF");
+    expect(f.get(y)).toBe("WINNER");
+    expect(f.get(p1)).toBe("RUNNER_UP");
+    expect(f.get(x)).toBe("SEMI_FINAL");
+    expect(f.get(p2)).toBe("SEMI_FINAL");
   });
 
   it("refuses to change a result once the next round is played", () => {
@@ -207,5 +209,42 @@ describe("mixed", () => {
   it("refuses to fill before groups finish", () => {
     const d = generateMixed(players(8), { groupCount: 2, randomSeed: 5 });
     expect(() => fillKnockoutFromGroups(d)).toThrow(/not finished/);
+  });
+});
+
+const playGroup = (g: Group) => {
+  // earlier entry always wins
+  let out = g;
+  for (const m of g.matches) {
+    const a = (m.a as { entrantId: string }).entrantId;
+    const b = (m.b as { entrantId: string }).entrantId;
+    out = recordGroupResult(out, m.id, { winnerId: g.entrantIds.indexOf(a) < g.entrantIds.indexOf(b) ? a : b });
+  }
+  return out;
+};
+
+describe("finishes for ranking points", () => {
+  it("maps round robin positions to stages", () => {
+    const g = playGroup(generateRoundRobin(players(5), { randomSeed: 2 }).groups[0]);
+    const f = roundRobinFinishes([g]);
+    expect(g.entrantIds.map((id) => f.get(id)!.finish)).toEqual([
+      "WINNER",
+      "RUNNER_UP",
+      "SEMI_FINAL",
+      "SEMI_FINAL",
+      "QUARTER_FINAL",
+    ]);
+    expect(f.get(g.entrantIds[0])).toMatchObject({ groupPosition: 1, groupWins: 4 });
+  });
+
+  it("gives group exits in a mixed draw the round before the knockout", () => {
+    let d = generateMixed(players(12, 4), { groupCount: 4, qualifiersPerGroup: 2, randomSeed: 9 });
+    d = { ...d, groups: d.groups.map(playGroup) };
+    d = fillKnockoutFromGroups(d);
+    const f = mixedFinishes(d);
+    const third = d.groups[0].entrantIds[2];
+    expect(f.get(third)).toMatchObject({ finish: "ROUND_OF_16", groupPosition: 3, groupWins: 0 });
+    // qualifiers have no finish until they lose in the knockout
+    expect(f.has(d.groups[0].entrantIds[0])).toBe(false);
   });
 });

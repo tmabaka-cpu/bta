@@ -240,26 +240,44 @@ export function recordKnockoutResult(
   return copy;
 }
 
+/** Matches the Prisma FinishRound enum used by the ranking points table. */
+export type Finish =
+  | "WINNER"
+  | "RUNNER_UP"
+  | "SEMI_FINAL"
+  | "QUARTER_FINAL"
+  | "ROUND_OF_16"
+  | "ROUND_OF_32"
+  | "ROUND_OF_64";
+
+const FINISH_BY_PLAYERS_LEFT: Record<number, Finish> = {
+  2: "RUNNER_UP",
+  4: "SEMI_FINAL",
+  8: "QUARTER_FINAL",
+  16: "ROUND_OF_16",
+  32: "ROUND_OF_32",
+  64: "ROUND_OF_64",
+};
+
+/** The finish for losing in a given round of a bracket with `rounds` rounds. */
+export function finishForLossInRound(round: number, rounds: number): Finish {
+  const left = 2 ** (rounds - round + 1);
+  return FINISH_BY_PLAYERS_LEFT[Math.min(left, 64)];
+}
+
 /**
- * Final finishing position for each entrant, as the round they lost in.
- * Used by the ranking points engine: "W" winner, "F" finalist, "SF", "QF",
- * then "R16", "R32", ... Entrants still alive are omitted.
+ * How far each entrant got, for the ranking points engine. A player who
+ * lost after a bye is credited with the round they lost in. Entrants
+ * still in the draw are omitted.
  */
-export function knockoutFinishes(draw: KnockoutDraw): Map<string, string> {
-  const out = new Map<string, string>();
-  const label = (round: number) => {
-    const remaining = 2 ** (draw.rounds - round + 1);
-    if (remaining === 2) return "F";
-    if (remaining === 4) return "SF";
-    if (remaining === 8) return "QF";
-    return `R${remaining}`;
-  };
+export function knockoutFinishes(draw: KnockoutDraw): Map<string, Finish> {
+  const out = new Map<string, Finish>();
   for (const m of draw.matches) {
     if (m.status === "PENDING" || m.status === "BYE" || !m.winnerId) continue;
     for (const s of [m.a, m.b]) {
-      if (s.kind === "ENTRANT" && s.entrantId !== m.winnerId) out.set(s.entrantId, label(m.round));
+      if (s.kind === "ENTRANT" && s.entrantId !== m.winnerId) out.set(s.entrantId, finishForLossInRound(m.round, draw.rounds));
     }
-    if (m.round === draw.rounds) out.set(m.winnerId, "W");
+    if (m.round === draw.rounds) out.set(m.winnerId, "WINNER");
   }
   return out;
 }

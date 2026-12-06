@@ -1,4 +1,12 @@
-import { bracketOrder, buildKnockoutFromLines, meetingRound, nextPowerOfTwo } from "./knockout";
+import {
+  bracketOrder,
+  buildKnockoutFromLines,
+  finishForLossInRound,
+  knockoutFinishes,
+  meetingRound,
+  nextPowerOfTwo,
+  type Finish,
+} from "./knockout";
 import { generateRoundRobin, groupStandings, isGroupComplete, type RoundRobinOptions } from "./roundRobin";
 import type { Entrant, Group, KnockoutDraw, MixedDraw, Slot } from "./types";
 
@@ -105,4 +113,55 @@ export function fillKnockoutFromGroups(draw: MixedDraw): MixedDraw {
   });
   const knockout: KnockoutDraw = buildKnockoutFromLines(filled, "MX-KO");
   return { ...structuredClone(draw), knockout };
+}
+
+export interface FinishRecord {
+  finish: Finish;
+  /** Round robin and mixed: final position in the group. */
+  groupPosition?: number;
+  /** Matches won in the group stage (for the per-group-win bonus). */
+  groupWins?: number;
+}
+
+const POSITION_FINISH: Finish[] = ["WINNER", "RUNNER_UP", "SEMI_FINAL", "SEMI_FINAL", "QUARTER_FINAL", "QUARTER_FINAL", "QUARTER_FINAL", "QUARTER_FINAL"];
+
+/**
+ * Round robin finishes: with one group, 1st = WINNER, 2nd = RUNNER_UP,
+ * 3rd-4th = SEMI_FINAL, 5th-8th = QUARTER_FINAL, lower = ROUND_OF_16.
+ * With several groups (no knockout), overall places are counted across
+ * groups: all group winners share the best finish available to them, etc.
+ * Only call once every group is finished.
+ */
+export function roundRobinFinishes(groups: Group[]): Map<string, FinishRecord> {
+  const out = new Map<string, FinishRecord>();
+  const n = groups.length;
+  for (const g of groups) {
+    for (const s of groupStandings(g)) {
+      // Overall place band for this group position: positions 1..n share places 1..n, and so on.
+      const bestOverallPlace = (s.position - 1) * n + 1;
+      const finish = n === 1 ? (POSITION_FINISH[s.position - 1] ?? "ROUND_OF_16") : (POSITION_FINISH[bestOverallPlace - 1] ?? "ROUND_OF_16");
+      out.set(s.entrantId, { finish, groupPosition: s.position, groupWins: s.won });
+    }
+  }
+  return out;
+}
+
+/**
+ * Mixed format finishes: knockout players get their knockout finish;
+ * players who went out in the groups get the round before the knockout's
+ * first round (e.g. ROUND_OF_16 when the knockout starts at the
+ * quarter-finals). Everyone also gets their group position and group wins.
+ */
+export function mixedFinishes(draw: MixedDraw): Map<string, FinishRecord> {
+  const out = new Map<string, FinishRecord>();
+  const ko = knockoutFinishes(draw.knockout);
+  const groupExit = finishForLossInRound(0, draw.knockout.rounds);
+  for (const g of draw.groups) {
+    for (const s of groupStandings(g)) {
+      const qualified = s.position <= draw.qualifiersPerGroup;
+      const finish = qualified ? ko.get(s.entrantId) : groupExit;
+      if (finish) out.set(s.entrantId, { finish, groupPosition: s.position, groupWins: s.won });
+    }
+  }
+  return out;
 }
