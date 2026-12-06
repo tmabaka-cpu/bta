@@ -73,6 +73,21 @@ export function nameScore(imported: string[], master: string[]): number {
   return total / Math.max(imported.length, needed);
 }
 
+/**
+ * Exact name match, ignoring case, accents, punctuation and word order.
+ * A missing middle name is fine, but every imported word must be in the
+ * master name, and at least first name and surname must be given.
+ */
+export function sameName(imported: string[], master: string[]): boolean {
+  const left = [...master];
+  for (const t of imported) {
+    const i = left.indexOf(t);
+    if (i < 0) return false;
+    left.splice(i, 1);
+  }
+  return imported.length >= Math.min(2, master.length);
+}
+
 const sameDay = (a: Date, b: Date) => a.toISOString().slice(0, 10) === b.toISOString().slice(0, 10);
 const fmt = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -200,7 +215,8 @@ export function matchImport(
 
     // Field-by-field comparison.
     if (tokens.length && matchedBy !== "NAME" && matchedBy !== "NAME_AND_DOB") {
-      if (nameScore(tokens, masterTokens.get(player.id)!) < threshold) {
+      // Matched on code or ID, so any spelling difference is worth a look.
+      if (!sameName(tokens, masterTokens.get(player.id)!)) {
         flags.push({
           code: "NAME_MISMATCH",
           severity: "WARNING",

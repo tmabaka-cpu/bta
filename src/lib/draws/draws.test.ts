@@ -173,6 +173,9 @@ describe("mixed", () => {
     // byes sit opposite A1 and B1
     expect(lines[lines.indexOf("A1") ^ 1]).toBeNull();
     expect(lines[lines.indexOf("B1") ^ 1]).toBeNull();
+    const d = generateMixed(players(9), { groupCount: 3, randomSeed: 1 });
+    const r2 = d.knockout.matches.filter((m) => m.round === 2).flatMap((m) => [m.a, m.b]);
+    expect(r2.filter((s) => s.kind === "TBD" && s.label).map((s) => (s as { label: string }).label).sort()).toEqual(["A1", "B1"]);
   });
 
   it("fills the knockout from finished groups", () => {

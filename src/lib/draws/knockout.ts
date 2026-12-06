@@ -188,6 +188,9 @@ function resolveByes(draw: KnockoutDraw, m: Match): void {
     advance(draw, m, { kind: "ENTRANT", entrantId: other.entrantId });
   } else if (aBye && bBye) {
     advance(draw, m, { kind: "BYE" });
+  } else if (other.kind === "TBD" && other.label) {
+    // Mixed format: a labelled qualifier ("A1") with a bye shows in the next round already.
+    advance(draw, m, { kind: "TBD", label: other.label });
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as XLSX from "xlsx";
+import writeExcelFile from "write-excel-file/node";
 import { matchImport, normalizeRows, parseDate, type CategoryRules, type MasterPlayer, type MatchOptions } from "./index";
 import { playerListTemplate, readPlayerList } from "./parse";
 
@@ -55,9 +55,11 @@ describe("matchImport", () => {
     expect(r.results[0].flags[0]).toMatchObject({ importValue: "2012-03-26", systemValue: "2012-03-25" });
   });
 
-  it("tolerates a small spelling difference but flags a different name", () => {
-    const ok = run([{ Code: "BTA00002", Name: "Neo Kgosie" }]);
+  it("ignores word order and a missing middle name, but flags any spelling difference", () => {
+    const ok = run([{ Code: "BTA00002", Name: "KGOSI, Neo" }]);
     expect(codes(ok.results[0])).toEqual([]);
+    const typo = run([{ Code: "BTA00002", Name: "Neo Kgosie" }]);
+    expect(codes(typo.results[0])).toEqual(["NAME_MISMATCH"]);
     const bad = run([{ Code: "BTA00002", Name: "Mpho Dintwe" }]);
     expect(codes(bad.results[0])).toEqual(["NAME_MISMATCH"]);
   });
@@ -101,6 +103,18 @@ describe("matchImport", () => {
     expect(codes(r2.results[0])).toEqual(["OVER_AGE_FOR_CATEGORY"]);
   });
 
+  it("lets juniors play up in an older age group but not down", () => {
+    const boysU18: CategoryRules = { code: "BS18", name: "Boys U18", gender: "MALE", maxAge: 18 };
+    const boysU12: CategoryRules = { code: "BS12", name: "Boys U12", gender: "MALE", maxAge: 12 };
+    expect(run([{ Code: "BTA00001" }], boysU18).results[0].status).toBe("OK");
+    expect(codes(run([{ Code: "BTA00001" }], boysU12).results[0])).toEqual(["OVER_AGE_FOR_CATEGORY"]);
+  });
+
+  it("applies a veterans minimum age set on the category", () => {
+    const vets: CategoryRules = { code: "MV35", name: "Men's Veterans 35+", gender: "MALE", minAge: 35 };
+    expect(codes(run([{ Code: "BTA00004" }], vets).results[0])).toEqual(["PLAYER_SUSPENDED", "UNDER_AGE_FOR_CATEGORY"]);
+  });
+
   it("flags repeated seeds and players already entered", () => {
     const r = run([{ Code: "BTA00001", Seed: 1 }, { Code: "BTA00002", Seed: "1" }], boysU14, {
       ...opts,
@@ -112,28 +126,31 @@ describe("matchImport", () => {
 });
 
 describe("readPlayerList", () => {
-  it("reads an xlsx with a title row above the table", () => {
-    const ws = XLSX.utils.aoa_to_sheet([
-      ["Boys U14 entries"],
-      [],
+  it("reads an xlsx with a title row above the table", async () => {
+    const bytes = await writeExcelFile([
+      ["Boys U14 entries", null, null, null],
+      [null, null, null, null],
       ["BTA Code", "Full Name", "DOB", "Gender"],
       ["BTA00001", "Kagiso Molefe", new Date(Date.UTC(2012, 2, 25)), "M"],
-      [],
-      ["", "Neo Kgosi", "01/07/2012", "Male"],
-    ], { cellDates: true });
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "S");
-    const bytes = XLSX.write(wb, { type: "array", bookType: "xlsx" });
-    const rows = readPlayerList(bytes);
+      [null, null, null, null],
+      [null, "Neo Kgosi", "01/07/2012", "Male"],
+    ], { dateFormat: "dd/mm/yyyy" }).toBuffer();
+    const rows = await readPlayerList(bytes, "entries.xlsx");
     expect(rows.map((r) => r.rowNumber)).toEqual([4, 6]);
     expect(rows[0].dateOfBirth?.toISOString().slice(0, 10)).toBe("2012-03-25");
     const report = matchImport(rows, masters, boysU14, opts);
     expect(report.results.map((r) => r.player?.code)).toEqual(["BTA00001", "BTA00002"]);
   });
 
-  it("reads CSV and the template", () => {
-    const csv = new TextEncoder().encode("Surname,First Name,Omang\nKgosi,Neo,456712345\n");
-    expect(readPlayerList(csv)[0]).toMatchObject({ lastName: "Kgosi", firstName: "Neo", idNumber: "456712345" });
-    expect(readPlayerList(playerListTemplate())[0].code).toBe("BTA00001");
+  it("reads CSV with quotes and semicolons, and the template", async () => {
+    const csv = new TextEncoder().encode('Surname;First Name;Omang\r\n"Kgosi";Neo;456712345\r\n');
+    expect((await readPlayerList(csv, "list.csv"))[0]).toMatchObject({ lastName: "Kgosi", firstName: "Neo", idNumber: "456712345" });
+    const tpl = await readPlayerList(await playerListTemplate(), "template.xlsx");
+    expect(tpl[0]).toMatchObject({ code: "BTA00001", seed: 1 });
+    expect(tpl[0].dateOfBirth?.toISOString().slice(0, 10)).toBe("2012-03-25");
+  });
+
+  it("rejects old .xls files with a clear message", async () => {
+    await expect(readPlayerList(new Uint8Array([1]), "old.xls")).rejects.toThrow(/Save As/);
   });
 });

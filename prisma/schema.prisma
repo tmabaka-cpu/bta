@@ -31,6 +31,8 @@ model User {
 
   playersCreated Player[] @relation("PlayerCreatedBy")
   playersUpdated Player[] @relation("PlayerUpdatedBy")
+  tournamentsCreated Tournament[] @relation("TournamentCreatedBy")
+  playerImports      PlayerImport[]
 }
 
 // ---------- Player master file ----------
@@ -102,6 +104,7 @@ model Player {
   updatedBy   User?    @relation("PlayerUpdatedBy", fields: [updatedById], references: [id])
 
   rankingPoints RankingPointEntry[]
+  entries       TournamentEntry[]
 
   @@unique([idType, idNumber])
   @@index([lastName, firstName])
@@ -130,10 +133,97 @@ model Tournament {
   startDate DateTime        @db.Date
   endDate   DateTime        @db.Date
   venue     String?
+  status    TournamentStatus @default(DRAFT)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
+  createdById String?
+  createdBy   User?           @relation("TournamentCreatedBy", fields: [createdById], references: [id])
 
   rankingPoints RankingPointEntry[]
+  events        TournamentEvent[]
+}
+
+enum TournamentStatus {
+  DRAFT // being set up, entries open
+  DRAWS_MADE // at least one event has a draw
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum DrawFormat {
+  KNOCKOUT
+  ROUND_ROBIN
+  MIXED // round robin groups, then knockout
+}
+
+model TournamentEvent {
+  id                 String          @id @default(cuid())
+  tournamentId       String
+  tournament         Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  categoryCode       String
+  category           RankingCategory @relation(fields: [categoryCode], references: [code])
+  format             DrawFormat      @default(KNOCKOUT)
+  // Round robin and mixed: number of groups and how many go through.
+  groupCount         Int?
+  qualifiersPerGroup Int?
+  // The generated draw (see src/lib/draws/types.ts) and the random seed used,
+  // so a draw can be reproduced and audited.
+  draw               Json?
+  drawRandomSeed     Int?
+  drawGeneratedAt    DateTime?
+  drawLocked         Boolean         @default(false) // true once play starts
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  entries TournamentEntry[]
+  imports PlayerImport[]
+
+  @@unique([tournamentId, categoryCode])
+}
+
+enum EntrySource {
+  MANUAL
+  IMPORT
+}
+
+model TournamentEntry {
+  id        String          @id @default(cuid())
+  eventId   String
+  event     TournamentEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    Player          @relation(fields: [playerId], references: [id])
+  seed      Int?
+  source    EntrySource     @default(MANUAL)
+  createdAt DateTime        @default(now())
+
+  @@unique([eventId, playerId])
+  @@unique([eventId, seed])
+}
+
+enum ImportStatus {
+  PENDING // checked, waiting for someone to confirm
+  APPLIED
+  DISCARDED
+}
+
+model PlayerImport {
+  id           String          @id @default(cuid())
+  eventId      String
+  event        TournamentEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  fileName     String
+  uploadedById String
+  uploadedBy   User            @relation(fields: [uploadedById], references: [id])
+  uploadedAt   DateTime        @default(now())
+  status       ImportStatus    @default(PENDING)
+  // Row-by-row results (src/lib/import/types.ts ImportReport), as JSON.
+  report       Json
+  totalRows    Int
+  okRows       Int
+  reviewRows   Int
+  blockedRows  Int
+  appliedAt    DateTime?
+  appliedRows  Int?
 }
 
 // Ranking categories, e.g. "MS" (men's singles), "WS", "BS14" (boys U14).
@@ -145,6 +235,7 @@ model RankingCategory {
   active Boolean @default(true)
 
   pointEntries RankingPointEntry[]
+  events       TournamentEvent[]
 }
 
 // How far a player got in a draw.

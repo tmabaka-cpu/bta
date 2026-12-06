@@ -73,3 +73,39 @@ by `effectiveFrom`. Values are the draft table, pending BTA sign-off.
 - `src/lib/`: roles, player codes, validation, ranking logic.
 - `src/lib/draws/`, `src/lib/import/`: reserved for tournament draws and player import.
 - `src/app/(app)/`: signed-in pages (players, rankings, staff accounts).
+
+## Tournaments, entries and draws
+
+- **Tournaments**: name, grade, dates, venue, status. Each category played
+  is an *event* with its own entry list and draw.
+- **Entries**: add players one at a time by BTA code, or import a list.
+  Seeds are set on the entries table. Changing entries or seeds clears an
+  unlocked draw so it never goes stale.
+- **Player list import** (`src/lib/import`): Excel (.xlsx) or CSV, first
+  sheet, up to 1,000 rows. A template is at `/api/tournaments/template`.
+  Columns are recognised by common header names (BTA Code, First Name,
+  Surname, Omang / ID Number, Date of Birth, Gender, Club, Seed). Each row is
+  matched to the master files by BTA code, then ID number, then name plus
+  date of birth, and given a status:
+  - *Ready*: matches exactly, entered.
+  - *Check*: matched, but name, date of birth, gender, ID or club differs,
+    or matched by name only; entered only if ticked.
+  - *Blocked*: not in the master files, unknown code, code and ID belong to
+    different players, listed twice, suspended, wrong gender for the
+    category, or outside the age limits.
+  Every upload is kept with its results for audit.
+- **Age eligibility**: the age a player reaches on their birthday in the
+  tournament's calendar year. Juniors may play up (an older age group) but
+  not down. A category's `minAge` (e.g. veterans) is also checked.
+- **Draws** (`src/lib/draws`, pure functions with tests):
+  - *Knockout*: bracket rounded up to a power of two; seed 1 at the top,
+    seed 2 at the bottom; seeds 3–4, 5–8 drawn by lot within their band;
+    byes to the top seeds; unseeded players by lot.
+  - *Round robin*: seeds spread across groups in snake order, everyone
+    plays everyone (circle method). Standings: wins, then head-to-head for
+    two level, sets % then games % for three or more.
+  - *Mixed*: round robin groups, then a knockout. Group winners are placed
+    as seeds (A1 top, B1 bottom), byes go to group winners, and runners-up
+    are placed to avoid their own group winner until as late as possible.
+  - The lot number (random seed) is stored, so a draw can be reproduced.
+    Lock a draw when play starts.

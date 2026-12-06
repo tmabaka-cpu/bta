@@ -13,7 +13,9 @@ export type Permission =
   | "players:edit"
   | "players:changeStatus"
   | "users:manage"
-  | "rankings:view";
+  | "rankings:view"
+  | "tournaments:view"
+  | "tournaments:manage";
 
 // Phase 1 permission matrix. ASSUMPTION, to confirm with BTA:
 // - Admin: everything, including staff accounts.
@@ -21,6 +23,8 @@ export type Permission =
 // - Tournament Manager: can view and register new players (e.g. at a
 //   tournament), but not edit existing master files or change status.
 // - Referee: read only.
+// - Tournaments (create, events, entries, imports, draws): Admin, Technical
+//   Manager and Tournament Manager. Referees can view.
 const MATRIX: Record<Role, Permission[]> = {
   ADMIN: [
     "players:view",
@@ -29,6 +33,8 @@ const MATRIX: Record<Role, Permission[]> = {
     "players:changeStatus",
     "users:manage",
     "rankings:view",
+    "tournaments:view",
+    "tournaments:manage",
   ],
   TECHNICAL_MANAGER: [
     "players:view",
@@ -36,9 +42,17 @@ const MATRIX: Record<Role, Permission[]> = {
     "players:edit",
     "players:changeStatus",
     "rankings:view",
+    "tournaments:view",
+    "tournaments:manage",
   ],
-  TOURNAMENT_MANAGER: ["players:view", "players:create", "rankings:view"],
-  REFEREE: ["players:view", "rankings:view"],
+  TOURNAMENT_MANAGER: [
+    "players:view",
+    "players:create",
+    "rankings:view",
+    "tournaments:view",
+    "tournaments:manage",
+  ],
+  REFEREE: ["players:view", "rankings:view", "tournaments:view"],
 };
 
 export function can(role: Role | undefined | null, permission: Permission): boolean {

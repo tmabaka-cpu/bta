@@ -1,4 +1,4 @@
-import type { Flag, Gender, ImportRow } from "./types";
+import type { Gender, ImportRow } from "./types";
 
 /** Column headers we recognise, after lower-casing and removing spaces/punctuation. */
 const HEADER_ALIASES: Record<keyof Omit<ImportRow, "rowNumber" | "parseIssues" | "raw">, string[]> = {

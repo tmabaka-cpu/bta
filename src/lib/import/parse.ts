@@ -1,39 +1,56 @@
-import * as XLSX from "xlsx";
+import { readSheet } from "read-excel-file/node";
+import writeExcelFile from "write-excel-file/node";
+import { parseCsv } from "./csv";
 import { normalizeRows } from "./normalize";
 import type { ImportRow } from "./types";
 
-/**
- * Read the first sheet of an uploaded .xlsx, .xls or .csv file into import
- * rows. Server-side only. Uses SheetJS; install it from the SheetJS CDN
- * (the copy on the npm registry is outdated):
- *   npm i https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
- */
-export function readPlayerList(data: ArrayBuffer | Uint8Array, sheetName?: string): ImportRow[] {
-  const wb = XLSX.read(data, { type: "array", cellDates: true, dense: true });
-  const name = sheetName ?? wb.SheetNames[0];
-  const sheet = wb.Sheets[name];
-  if (!sheet) throw new Error(`Sheet "${name}" not found`);
-  // Find the header row: the first row with at least two non-empty cells,
-  // so a title line above the table is skipped.
-  const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, blankrows: true });
-  const headerIdx = grid.findIndex((r) => (r ?? []).filter((c) => String(c ?? "").trim() !== "").length >= 2);
+export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+export const MAX_IMPORT_ROWS = 1000;
+
+type Cell = string | number | boolean | Date | null | undefined;
+
+/** Turn a grid into header -> value records, skipping any title lines above the table. */
+export function gridToRows(grid: Cell[][]): ImportRow[] {
+  const filled = (r: Cell[] | undefined) => (r ?? []).filter((c) => c !== null && c !== undefined && String(c).trim() !== "").length;
+  const headerIdx = grid.findIndex((r) => filled(r) >= 2);
   if (headerIdx < 0) return [];
-  const records = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-    range: headerIdx,
-    raw: true,
-    defval: null,
-    blankrows: true,
-  });
+  const headers = grid[headerIdx].map((h, i) => (h === null || h === undefined || String(h).trim() === "" ? `Column ${i + 1}` : String(h).trim()));
+  const body = grid.slice(headerIdx + 1);
+  if (body.length > MAX_IMPORT_ROWS) throw new Error(`The file has more than ${MAX_IMPORT_ROWS} rows`);
+  const records = body.map((r) => Object.fromEntries(headers.map((h, i) => [h, r?.[i] ?? null])));
+  // Spreadsheet row numbers are 1-based: header is row headerIdx + 1.
   return normalizeRows(records, headerIdx + 2);
 }
 
-/** Blank template for tournament managers. Returns .xlsx bytes. */
-export function playerListTemplate(): Uint8Array {
-  const ws = XLSX.utils.aoa_to_sheet([
-    ["BTA Code", "First Name", "Surname", "ID Number", "Date of Birth", "Gender", "Club", "Seed"],
-    ["BTA00001", "Kagiso", "Molefe", "123456789", "2010-03-25", "M", "Gaborone Tennis Club", 1],
-  ]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Players");
-  return XLSX.write(wb, { type: "array", bookType: "xlsx" }) as Uint8Array;
+/**
+ * Read an uploaded player list (.xlsx or .csv). Server-side only.
+ * Reads the first sheet of a workbook. Old .xls files must be saved as .xlsx or CSV first.
+ */
+export async function readPlayerList(data: Uint8Array, fileName: string): Promise<ImportRow[]> {
+  if (data.byteLength > MAX_IMPORT_BYTES) throw new Error("The file is larger than 2 MB");
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".csv") || lower.endsWith(".txt")) {
+    return gridToRows(parseCsv(new TextDecoder("utf-8").decode(data)));
+  }
+  if (lower.endsWith(".xls")) {
+    throw new Error("Old .xls files are not supported. In Excel, use Save As and choose .xlsx or CSV");
+  }
+  if (!lower.endsWith(".xlsx")) throw new Error("Upload an Excel (.xlsx) or CSV file");
+  const grid = (await readSheet(Buffer.from(data), { worker: false })) as Cell[][];
+  return gridToRows(grid);
+}
+
+export const TEMPLATE_HEADERS = ["BTA Code", "First Name", "Surname", "ID Number", "Date of Birth", "Gender", "Club", "Seed"];
+
+/** Blank template for tournament managers, as .xlsx bytes. */
+export async function playerListTemplate(): Promise<Buffer> {
+  const data = [
+    TEMPLATE_HEADERS,
+    ["BTA00001", "Kagiso", "Molefe", "123456789", new Date(Date.UTC(2012, 2, 25)), "M", "Gaborone Tennis Club", 1],
+  ];
+  return writeExcelFile(data, {
+    sheet: "Players",
+    dateFormat: "yyyy-mm-dd",
+    columns: TEMPLATE_HEADERS.map(() => ({ width: 18 })),
+  }).toBuffer();
 }
