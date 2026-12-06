@@ -55,6 +55,12 @@ Defined in `src/lib/roles.ts`.
   One player per document (unique). Omang must be 9 digits.
 - Phone, alternative phone, email, emergency contact / guardian.
 - Current village/town and district (list of Botswana districts), club.
+- Wheelchair tennis: wheelchair player flag, division (Men's/Women's or
+  Quad) and classification status (pending, or confirmed by the Technical
+  Manager or Admin).
+- Other rankings: CAT (Tennis Africa) by age group (U12-U18, several allowed),
+  World Tennis Junior (ITF), ATP (men), WTA (women), ITF Wheelchair; each with
+  rank, optional points, list date, singles or doubles.
 - Status: active, inactive, suspended. Created/updated by and when.
 - Possible duplicates (same names and date of birth) are flagged before saving.
 
@@ -72,6 +78,10 @@ Defined in `src/lib/roles.ts`.
   the genders it covers. Each band gets Singles and Doubles rankings.
 - On 1 January, points in a group the player has outgrown stop counting
   (they stay in the player's history, marked "aged out").
+- **Wheelchair** rankings (draft): Men's / Women's Wheelchair, Quad (mixed
+  gender) and Boys / Girls U18 Wheelchair, Singles and Doubles (`WCMS`,
+  `WCQD`, `WCBS18`, ...). Only players with a confirmed wheelchair
+  classification may enter; Quad players may also enter Men's / Women's.
 - Tournament grades: **A**, **B**, **C** carry points; **D** is non-ranking
   (recorded in history, 0 points).
 - Current ranking per category = best 6 results in the last 52 weeks; ties go

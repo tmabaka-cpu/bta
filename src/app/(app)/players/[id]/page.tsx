@@ -7,12 +7,14 @@ import { ageOn, FINISH_LABELS, ID_TYPE_LABELS } from "@/lib/botswana";
 import { flagPlayerEntries } from "@/lib/rankings/compute";
 import { getCategoryRanking } from "@/lib/rankings/queries";
 import { competitionAge, effectiveAgeGroupLabel, isEligibleForCategory } from "@/lib/age-groups";
-import { setStatusAction } from "../actions";
+import { deleteExternalRankingAction, setStatusAction } from "../actions";
+import { EXTERNAL_SYSTEM_LABELS, systemsFor } from "@/lib/external-rankings";
+import { ExternalRankingForm } from "./ExternalRankingForm";
 
 function countsReason(e: { counted: boolean; expired: boolean; agedOut: boolean; points: number }) {
   if (e.counted) return "Yes";
   if (e.points === 0) return "No, non-ranking event";
-  if (e.agedOut) return "No, aged out of this group";
+  if (e.agedOut) return "No, no longer in this age group or division";
   if (e.expired) return "No, older than 52 weeks";
   return "No, outside best 6";
 }
@@ -32,6 +34,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         include: { tournament: true, category: true },
         orderBy: { tournamentEndDate: "desc" },
       },
+      externalRankings: { orderBy: [{ system: "asc" }, { ageGroup: "asc" }, { eventType: "asc" }] },
     },
   });
   if (!p) notFound();
@@ -81,6 +84,14 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
     ["Village / town", p.village],
     ["District", p.district],
     ["Club", p.club?.name],
+    [
+      "Wheelchair tennis",
+      p.wheelchair
+        ? `${p.wheelchairDivision === "QUAD" ? "Quad" : "Men's / Women's"} division, classification ${
+            p.wheelchairStatus === "CONFIRMED" ? "confirmed" : "pending"
+          }`
+        : "No",
+    ],
   ];
 
   return (
@@ -140,6 +151,52 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
               </div>
             );
           })
+        )}
+      </section>
+
+      <section>
+        <h2>Other rankings</h2>
+        {p.externalRankings.length === 0 ? (
+          <p className="muted mb-3">No CAT, World Tennis Junior, ATP, WTA or ITF Wheelchair rankings recorded.</p>
+        ) : (
+          <table className="table mb-3">
+            <thead>
+              <tr>
+                <th>Ranking</th>
+                <th>Age group</th>
+                <th>Event</th>
+                <th className="text-right">Rank</th>
+                <th className="text-right">Points</th>
+                <th>List date</th>
+                {can(user.role, "players:edit") && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {p.externalRankings.map((r) => (
+                <tr key={r.id}>
+                  <td>{EXTERNAL_SYSTEM_LABELS[r.system]}</td>
+                  <td>{r.ageGroup || "—"}</td>
+                  <td>{r.eventType === "SINGLES" ? "Singles" : "Doubles"}</td>
+                  <td className="text-right">{r.rank}</td>
+                  <td className="text-right">{r.points ?? "—"}</td>
+                  <td>{fmt(r.asOf)}</td>
+                  {can(user.role, "players:edit") && (
+                    <td>
+                      <form action={deleteExternalRankingAction.bind(null, p.id, r.id)}>
+                        <button className="link text-sm">Remove</button>
+                      </form>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {can(user.role, "players:edit") && (
+          <ExternalRankingForm playerId={p.id} systems={systemsFor(p)} />
+        )}
+        {can(user.role, "players:edit") && (
+          <p className="muted mt-1 text-xs">Saving the same ranking, age group and event again updates it.</p>
         )}
       </section>
 

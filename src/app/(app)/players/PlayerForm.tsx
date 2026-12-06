@@ -11,9 +11,10 @@ type Props = {
   clubs: string[];
   submitLabel: string;
   cancelHref: string;
+  canConfirmWheelchair: boolean;
 };
 
-export function PlayerForm({ action, initial = {}, clubs, submitLabel, cancelHref }: Props) {
+export function PlayerForm({ action, initial = {}, clubs, submitLabel, cancelHref, canConfirmWheelchair }: Props) {
   const [state, formAction, pending] = useActionState(action, {});
   const v = state.values ?? initial;
   const err = state.errors ?? {};
@@ -126,6 +127,38 @@ export function PlayerForm({ action, initial = {}, clubs, submitLabel, cancelHre
                 <option key={c} value={c} />
               ))}
             </datalist>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Wheelchair tennis</legend>
+        <div className="grid3">
+          <label className="flex items-center gap-2 pt-5">
+            <input type="checkbox" name="wheelchair" defaultChecked={v.wheelchair === "true" || v.wheelchair === "on"} />
+            Wheelchair player
+          </label>
+          <label className="field">
+            <span>Division</span>
+            <select name="wheelchairDivision" defaultValue={v.wheelchairDivision ?? ""}>
+              <option value="">Not applicable</option>
+              <option value="OPEN">Men&apos;s / Women&apos;s</option>
+              <option value="QUAD">Quad</option>
+            </select>
+            {err.wheelchairDivision && <small className="error">{err.wheelchairDivision}</small>}
+          </label>
+          <label className="field">
+            <span>Classification</span>
+            {canConfirmWheelchair ? (
+              <select name="wheelchairStatus" defaultValue={v.wheelchairStatus ?? "PENDING"}>
+                <option value="PENDING">Pending</option>
+                <option value="CONFIRMED">Confirmed</option>
+              </select>
+            ) : (
+              <span className="muted pt-2 text-sm">
+                {v.wheelchairStatus === "CONFIRMED" ? "Confirmed" : "Pending (the Technical Manager confirms it)"}
+              </span>
+            )}
           </label>
         </div>
       </fieldset>

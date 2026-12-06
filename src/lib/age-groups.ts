@@ -10,7 +10,7 @@
 // - When a new year moves a player out of a group, their points in that
 //   group stop counting (they stay in history, marked as aged out).
 
-import type { AgeGroupKind, Gender } from "@prisma/client";
+import type { AgeGroupKind, Gender, WheelchairDivision, WheelchairStatus } from "@prisma/client";
 
 export const JUNIOR_AGE_LIMITS = [10, 12, 14, 16, 18] as const;
 
@@ -30,14 +30,34 @@ export type CategoryAgeRule = {
   gender: Gender | null;
   minAge: number | null;
   maxAge: number | null;
+  wheelchairDivision?: WheelchairDivision | null;
 };
+
+export type EligibilityPlayer = {
+  dateOfBirth: Date;
+  gender: Gender;
+  wheelchair?: boolean;
+  wheelchairDivision?: WheelchairDivision | null;
+  wheelchairStatus?: WheelchairStatus | null;
+};
+
+/**
+ * Whether a player can enter a wheelchair category. ASSUMPTIONS (draft, to
+ * confirm): classification must be CONFIRMED by the Technical Manager; Quad
+ * players may also enter Men's / Women's wheelchair events, not the reverse.
+ */
+export function wheelchairEligible(player: EligibilityPlayer, division: WheelchairDivision): boolean {
+  if (!player.wheelchair || player.wheelchairStatus !== "CONFIRMED") return false;
+  return division === "OPEN" || player.wheelchairDivision === "QUAD";
+}
 
 /** Whether a player can enter / be ranked in a category in a given year. */
 export function isEligibleForCategory(
-  player: { dateOfBirth: Date; gender: Gender },
+  player: EligibilityPlayer,
   category: CategoryAgeRule,
   year: number = new Date().getUTCFullYear(),
 ): boolean {
+  if (category.wheelchairDivision && !wheelchairEligible(player, category.wheelchairDivision)) return false;
   if (category.gender && category.gender !== player.gender) return false;
   const age = competitionAge(player.dateOfBirth, year);
   if (category.minAge !== null && age < category.minAge) return false;

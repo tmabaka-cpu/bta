@@ -72,6 +72,7 @@ async function main() {
     ["Tumelo", "Kgosi", "MALE", "1998-11-20", "323411113", fran.id, "Francistown", "Francistown"],
     ["Lorato", "Dube", "FEMALE", "2005-01-09", "423421114", fran.id, "Tonota", "Central"],
     ["Thato", "Ramotswe", "MALE", "2012-04-30", "523411115", gab.id, "Tlokweng", "South-East"],
+    ["Mpho", "Sello", "MALE", "1994-02-17", "623411116", gab.id, "Gaborone", "Gaborone"],
   ] as const;
   const ids: string[] = [];
   for (const [firstName, lastName, gender, dob, idNumber, clubId, village, district] of samples) {
@@ -119,6 +120,23 @@ async function main() {
   await award(ids[2], "MD", "WINNER");
   await award(ids[4], "BS14", "WINNER"); // a 14-year-old: these points drop off on 1 January
   await award(ids[4], "BS16", "SEMI_FINAL"); // playing up an age group
+
+  // A wheelchair player (Quad, confirmed) with points in Quad singles.
+  await prisma.player.update({
+    where: { id: ids[5] },
+    data: { wheelchair: true, wheelchairDivision: "QUAD", wheelchairStatus: "CONFIRMED" },
+  });
+  await award(ids[5], "WCQS", "WINNER");
+
+  // Rankings held outside BTA.
+  await prisma.externalRanking.createMany({
+    data: [
+      { playerId: ids[4], system: "CAT", ageGroup: "U14", rank: 23, asOf: new Date("2026-11-30") },
+      { playerId: ids[4], system: "CAT", ageGroup: "U16", rank: 61, asOf: new Date("2026-11-30") },
+      { playerId: ids[1], system: "WORLD_TENNIS_JUNIOR", rank: 812, points: 45, asOf: new Date("2026-11-30") },
+      { playerId: ids[2], system: "ATP", rank: 1450, points: 6, asOf: new Date("2026-11-30") },
+    ],
+  });
 
   // A grade D (non-ranking) event: kept in history, carries no points.
   const d = await prisma.tournament.create({

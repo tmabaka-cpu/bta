@@ -8,10 +8,10 @@ const KIND_ORDER = { JUNIOR: 0, OPEN: 1, VETERANS: 2 } as const;
 export default async function RankingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ c?: string; e?: string }>;
+  searchParams: Promise<{ c?: string; e?: string; d?: string }>;
 }) {
   await requirePermission("rankings:view");
-  const { c, e } = await searchParams;
+  const { c, e, d } = await searchParams;
   const all = await prisma.rankingCategory.findMany({ where: { active: true } });
   all.sort(
     (a, b) =>
@@ -21,12 +21,18 @@ export default async function RankingsPage({
   );
   const selected = all.find((x) => x.code === c);
   const eventType = selected?.eventType ?? (e === "DOUBLES" ? "DOUBLES" : "SINGLES");
-  const categories = all.filter((x) => x.eventType === eventType);
+  const wheelchair = selected ? selected.wheelchairDivision !== null : d === "wheelchair";
+  const categories = all.filter(
+    (x) => x.eventType === eventType && (x.wheelchairDivision !== null) === wheelchair,
+  );
   // Default to the first category in this event that has any points.
   const withPoints = new Set(
     (
       await prisma.rankingPointEntry.findMany({
-        where: { points: { gt: 0 }, category: { eventType } },
+        where: {
+          points: { gt: 0 },
+          category: { eventType, wheelchairDivision: wheelchair ? { not: null } : null },
+        },
         distinct: ["categoryCode"],
         select: { categoryCode: true },
       })
@@ -44,9 +50,23 @@ export default async function RankingsPage({
     <div>
       <h1>Rankings</h1>
       <p className="muted mb-4">Best 6 results in the last 52 weeks. Junior points stop counting once a player outgrows the age group on 1 January.</p>
-      <div className="mb-3 flex gap-2">
+      <div className="mb-3 flex flex-wrap gap-2">
+        {([false, true] as const).map((wc) => (
+          <Link
+            key={String(wc)}
+            href={`/rankings?e=${eventType}${wc ? "&d=wheelchair" : ""}`}
+            className={wc === wheelchair ? "btn-primary" : "btn"}
+          >
+            {wc ? "Wheelchair" : "Standing"}
+          </Link>
+        ))}
+        <span className="mx-2 border-l border-[var(--line)]" />
         {(["SINGLES", "DOUBLES"] as const).map((ev) => (
-          <Link key={ev} href={`/rankings?e=${ev}`} className={ev === eventType ? "btn-primary" : "btn"}>
+          <Link
+            key={ev}
+            href={`/rankings?e=${ev}${wheelchair ? "&d=wheelchair" : ""}`}
+            className={ev === eventType ? "btn-primary" : "btn"}
+          >
             {ev === "SINGLES" ? "Singles" : "Doubles"}
           </Link>
         ))}

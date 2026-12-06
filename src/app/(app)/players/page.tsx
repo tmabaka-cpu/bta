@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/session";
 import { can } from "@/lib/roles";
 import { ageOn, DISTRICTS } from "@/lib/botswana";
 
-type Search = { q?: string; gender?: string; district?: string; club?: string; status?: string };
+type Search = { q?: string; gender?: string; district?: string; club?: string; status?: string; wc?: string };
 
 export default async function PlayersPage({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requirePermission("players:view");
@@ -27,6 +27,7 @@ export default async function PlayersPage({ searchParams }: { searchParams: Prom
       sp.gender === "MALE" || sp.gender === "FEMALE" ? { gender: sp.gender } : {},
       sp.district ? { district: sp.district } : {},
       sp.club ? { clubId: sp.club } : {},
+      sp.wc === "yes" ? { wheelchair: true } : sp.wc === "no" ? { wheelchair: false } : {},
       sp.status === "ACTIVE" || sp.status === "INACTIVE" || sp.status === "SUSPENDED"
         ? { status: sp.status }
         : {},
@@ -82,6 +83,11 @@ export default async function PlayersPage({ searchParams }: { searchParams: Prom
           <option value="INACTIVE">Inactive</option>
           <option value="SUSPENDED">Suspended</option>
         </select>
+        <select name="wc" defaultValue={sp.wc ?? ""}>
+          <option value="">Standing and wheelchair</option>
+          <option value="no">Standing only</option>
+          <option value="yes">Wheelchair only</option>
+        </select>
         <button className="btn">Filter</button>
       </form>
 
@@ -115,7 +121,10 @@ export default async function PlayersPage({ searchParams }: { searchParams: Prom
                   {p.lastName}, {p.firstName}
                 </Link>
               </td>
-              <td>{p.gender === "MALE" ? "M" : "F"}</td>
+              <td>
+                {p.gender === "MALE" ? "M" : "F"}
+                {p.wheelchair && <span className="badge badge-inactive ml-1">wheelchair</span>}
+              </td>
               <td>{ageOn(p.dateOfBirth)}</td>
               <td>{p.club?.name ?? "—"}</td>
               <td>{p.district ?? "—"}</td>
