@@ -205,7 +205,7 @@ function advance(draw: KnockoutDraw, m: Match, slot: Slot): void {
 export interface ResultInput {
   winnerId: string;
   sets?: SetScore[];
-  status?: "COMPLETED" | "WALKOVER" | "RETIRED";
+  status?: "COMPLETED" | "WALKOVER" | "RETIRED" | "DEFAULT";
 }
 
 /**
@@ -235,7 +235,7 @@ export function recordKnockoutResult(
   }
   m.status = result.status ?? "COMPLETED";
   m.winnerId = result.winnerId;
-  m.sets = result.sets;
+  m.sets = m.status === "WALKOVER" ? undefined : result.sets;
   advance(copy, m, { kind: "ENTRANT", entrantId: result.winnerId });
   return copy;
 }

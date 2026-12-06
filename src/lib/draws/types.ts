@@ -28,11 +28,16 @@ export interface SetScore {
   tieBreak?: number;
 }
 
+/**
+ * WALKOVER, RETIRED and DEFAULT always carry an explicit winnerId chosen by
+ * the referee; WALKOVER has no score.
+ */
 export type MatchStatus =
   | "PENDING"
   | "COMPLETED"
   | "WALKOVER"
-  | "RETIRED"
+  | "RETIRED" // winner chosen explicitly; the partial score is kept
+  | "DEFAULT" // winner chosen explicitly (opponent defaulted, e.g. code violation)
   | "BYE";
 
 export interface Match {

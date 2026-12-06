@@ -106,7 +106,7 @@ export function generateRoundRobin(
 export function recordGroupResult(
   group: Group,
   matchId: string,
-  result: { winnerId: string; sets?: SetScore[]; status?: "COMPLETED" | "WALKOVER" | "RETIRED" },
+  result: { winnerId: string; sets?: SetScore[]; status?: "COMPLETED" | "WALKOVER" | "RETIRED" | "DEFAULT" },
 ): Group {
   const copy: Group = structuredClone(group);
   const m = copy.matches.find((x) => x.id === matchId);
@@ -115,7 +115,7 @@ export function recordGroupResult(
   if (!ids.includes(result.winnerId)) throw new Error(`${result.winnerId} is not in match ${matchId}`);
   m.status = result.status ?? "COMPLETED";
   m.winnerId = result.winnerId;
-  m.sets = result.sets;
+  m.sets = m.status === "WALKOVER" ? undefined : result.sets;
   return copy;
 }
 
