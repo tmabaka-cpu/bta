@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import * as XLSX from "xlsx";
+import { matchImport, normalizeRows, parseDate, type CategoryRules, type MasterPlayer, type MatchOptions } from "./index";
+import { playerListTemplate, readPlayerList } from "./parse";
+
+const d = (s: string) => new Date(`${s}T00:00:00Z`);
+
+const masters: MasterPlayer[] = [
+  { id: "1", code: "BTA00001", firstName: "Kagiso", lastName: "Molefe", gender: "MALE", dateOfBirth: d("2012-03-25"), idType: "BIRTH_CERTIFICATE", idNumber: "BC12345", clubName: "Gaborone Tennis Club", status: "ACTIVE" },
+  { id: "2", code: "BTA00002", firstName: "Neo", middleName: "Tumelo", lastName: "Kgosi", gender: "MALE", dateOfBirth: d("2012-07-01"), idType: "OMANG", idNumber: "456712345", clubName: "Francistown TC", status: "ACTIVE" },
+  { id: "3", code: "BTA00003", firstName: "Lesego", lastName: "Seretse", gender: "FEMALE", dateOfBirth: d("2012-01-10"), idType: "OMANG", idNumber: "998877665", clubName: null, status: "ACTIVE" },
+  { id: "4", code: "BTA00004", firstName: "Thato", lastName: "Mmusi", gender: "MALE", dateOfBirth: d("2008-05-05"), idType: "OMANG", idNumber: "111222333", clubName: "Maun TC", status: "SUSPENDED" },
+];
+
+const boysU14: CategoryRules = { code: "BU14", name: "Boys Under 14", gender: "MALE", maxAge: 14 };
+const opts: MatchOptions = { eligibilityDate: d("2026-12-12") };
+
+const run = (records: Record<string, unknown>[], cat = boysU14, o: MatchOptions = opts) =>
+  matchImport(normalizeRows(records), masters, cat, o);
+
+const codes = (r: ReturnType<typeof run>["results"][number]) => r.flags.map((f) => f.code);
+
+describe("parseDate", () => {
+  it("reads common formats day-first", () => {
+    expect(parseDate("25/03/2012")?.toISOString().slice(0, 10)).toBe("2012-03-25");
+    expect(parseDate("2012-03-25")?.toISOString().slice(0, 10)).toBe("2012-03-25");
+    expect(parseDate("25 Mar 2012")?.toISOString().slice(0, 10)).toBe("2012-03-25");
+    expect(parseDate(40993)?.toISOString().slice(0, 10)).toBe("2012-03-25");
+    expect(parseDate("31/02/2012")).toBeUndefined();
+  });
+});
+
+describe("matchImport", () => {
+  it("matches a clean row by code", () => {
+    const r = run([{ "BTA Code": "bta00001", "First Name": "Kagiso", Surname: "Molefe", DOB: "25/03/2012", Gender: "M" }]);
+    expect(r.results[0].status).toBe("OK");
+    expect(r.results[0].matchedBy).toBe("CODE");
+  });
+
+  it("matches by ID number with spaces, and by name + DOB in surname-first order", () => {
+    const r = run([
+      { "Omang No": "4567 12345", Name: "Neo Kgosi" },
+      { Name: "Molefe Kagiso", "Date of Birth": "2012-03-25" },
+    ]);
+    expect(r.results[0].matchedBy).toBe("ID_NUMBER");
+    expect(r.results[0].status).toBe("OK");
+    expect(r.results[1].matchedBy).toBe("NAME_AND_DOB");
+    expect(r.results[1].player?.code).toBe("BTA00001");
+  });
+
+  it("flags field differences against the master file", () => {
+    const r = run([{ Code: "BTA00001", Name: "Kagiso Molefe", DOB: "26/03/2012", Club: "Lobatse TC" }]);
+    expect(r.results[0].status).toBe("REVIEW");
+    expect(codes(r.results[0])).toEqual(["DOB_MISMATCH", "CLUB_MISMATCH"]);
+    expect(r.results[0].flags[0]).toMatchObject({ importValue: "2012-03-26", systemValue: "2012-03-25" });
+  });
+
+  it("tolerates a small spelling difference but flags a different name", () => {
+    const ok = run([{ Code: "BTA00002", Name: "Neo Kgosie" }]);
+    expect(codes(ok.results[0])).toEqual([]);
+    const bad = run([{ Code: "BTA00002", Name: "Mpho Dintwe" }]);
+    expect(codes(bad.results[0])).toEqual(["NAME_MISMATCH"]);
+  });
+
+  it("blocks unknown players and suggests close names", () => {
+    const r = run([{ Name: "Kagiso Molefi", DOB: "2013-01-01" }]);
+    expect(r.results[0].status).toBe("BLOCKED");
+    expect(codes(r.results[0])).toEqual(["NOT_IN_MASTER"]);
+    expect(r.results[0].suggestions[0].player.code).toBe("BTA00001");
+  });
+
+  it("blocks a code that does not exist", () => {
+    const r = run([{ Code: "BTA09999", Name: "Someone New" }]);
+    expect(codes(r.results[0])).toEqual(["CODE_NOT_FOUND"]);
+    expect(r.results[0].status).toBe("BLOCKED");
+  });
+
+  it("blocks when code and ID point at different players", () => {
+    const r = run([{ Code: "BTA00001", "ID Number": "456712345" }]);
+    expect(codes(r.results[0])).toContain("CODE_ID_CONFLICT");
+  });
+
+  it("checks category gender, age, status and duplicates", () => {
+    const r = run([
+      { Code: "BTA00003" }, // girl in boys event
+      { Code: "BTA00004" }, // suspended and over age
+      { Code: "BTA00001" },
+      { Code: "BTA00001" },
+    ]);
+    expect(codes(r.results[0])).toEqual(["WRONG_GENDER_FOR_CATEGORY"]);
+    expect(codes(r.results[1])).toEqual(["PLAYER_SUSPENDED", "OVER_AGE_FOR_CATEGORY"]);
+    expect(r.results[2].status).toBe("OK");
+    expect(codes(r.results[3])).toEqual(["DUPLICATE_IN_FILE"]);
+    expect(r.summary).toEqual({ total: 4, ok: 1, review: 0, blocked: 3 });
+  });
+
+  it("uses age in the tournament year (turns 14 in 2026 is still U14)", () => {
+    const r = run([{ Code: "BTA00001" }], boysU14, { eligibilityDate: d("2026-01-15") });
+    expect(r.results[0].status).toBe("OK");
+    const r2 = run([{ Code: "BTA00001" }], boysU14, { eligibilityDate: d("2027-01-15") });
+    expect(codes(r2.results[0])).toEqual(["OVER_AGE_FOR_CATEGORY"]);
+  });
+
+  it("flags repeated seeds and players already entered", () => {
+    const r = run([{ Code: "BTA00001", Seed: 1 }, { Code: "BTA00002", Seed: "1" }], boysU14, {
+      ...opts,
+      alreadyEntered: new Set(["1"]),
+    });
+    expect(codes(r.results[0])).toEqual(["ALREADY_ENTERED"]);
+    expect(codes(r.results[1])).toEqual(["INVALID_SEED"]);
+  });
+});
+
+describe("readPlayerList", () => {
+  it("reads an xlsx with a title row above the table", () => {
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["Boys U14 entries"],
+      [],
+      ["BTA Code", "Full Name", "DOB", "Gender"],
+      ["BTA00001", "Kagiso Molefe", new Date(Date.UTC(2012, 2, 25)), "M"],
+      [],
+      ["", "Neo Kgosi", "01/07/2012", "Male"],
+    ], { cellDates: true });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "S");
+    const bytes = XLSX.write(wb, { type: "array", bookType: "xlsx" });
+    const rows = readPlayerList(bytes);
+    expect(rows.map((r) => r.rowNumber)).toEqual([4, 6]);
+    expect(rows[0].dateOfBirth?.toISOString().slice(0, 10)).toBe("2012-03-25");
+    const report = matchImport(rows, masters, boysU14, opts);
+    expect(report.results.map((r) => r.player?.code)).toEqual(["BTA00001", "BTA00002"]);
+  });
+
+  it("reads CSV and the template", () => {
+    const csv = new TextEncoder().encode("Surname,First Name,Omang\nKgosi,Neo,456712345\n");
+    expect(readPlayerList(csv)[0]).toMatchObject({ lastName: "Kgosi", firstName: "Neo", idNumber: "456712345" });
+    expect(readPlayerList(playerListTemplate())[0].code).toBe("BTA00001");
+  });
+});

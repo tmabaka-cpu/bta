@@ -1,0 +1,208 @@
+import { describe, expect, it } from "vitest";
+import {
+  bracketOrder,
+  fillKnockoutFromGroups,
+  generateKnockout,
+  generateMixed,
+  generateRoundRobin,
+  groupStandings,
+  knockoutFinishes,
+  knockoutLayout,
+  recordGroupResult,
+  recordKnockoutResult,
+  roundRobinSchedule,
+  type Entrant,
+  type Group,
+  type KnockoutDraw,
+} from "./index";
+
+const players = (n: number, seeds = 0): Entrant[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `P${i + 1}`, seed: i < seeds ? i + 1 : undefined }));
+
+const firstRoundIds = (d: KnockoutDraw) =>
+  d.matches.filter((m) => m.round === 1).flatMap((m) => [m.a, m.b]);
+
+describe("bracketOrder", () => {
+  it("keeps 1 and 2 in opposite halves", () => {
+    expect(bracketOrder(8)).toEqual([1, 8, 5, 4, 3, 6, 7, 2]);
+  });
+});
+
+describe("knockout", () => {
+  it("builds a full 8 draw with 7 matches", () => {
+    const d = generateKnockout(players(8, 2), { randomSeed: 1 });
+    expect(d.size).toBe(8);
+    expect(d.matches).toHaveLength(7);
+    const lines = firstRoundIds(d);
+    expect(lines[0]).toEqual({ kind: "ENTRANT", entrantId: "P1" });
+    expect(lines[7]).toEqual({ kind: "ENTRANT", entrantId: "P2" });
+  });
+
+  it("gives byes to the top seeds and advances them", () => {
+    const d = generateKnockout(players(13, 4), { randomSeed: 7 });
+    expect(d.size).toBe(16);
+    const byeMatches = d.matches.filter((m) => m.round === 1 && m.status === "BYE");
+    expect(byeMatches).toHaveLength(3);
+    const byeWinners = byeMatches.map((m) => m.winnerId).sort();
+    expect(byeWinners).toEqual(["P1", "P2", "P3"]);
+    // every entrant appears exactly once
+    const ids = firstRoundIds(d).flatMap((s) => (s.kind === "ENTRANT" ? [s.entrantId] : []));
+    expect(new Set(ids).size).toBe(13);
+    // P1 already in round 2
+    const r2 = d.matches.filter((m) => m.round === 2).flatMap((m) => [m.a, m.b]);
+    expect(r2).toContainEqual({ kind: "ENTRANT", entrantId: "P1" });
+  });
+
+  it("is reproducible from the random seed", () => {
+    expect(generateKnockout(players(20, 4), { randomSeed: 42 })).toEqual(
+      generateKnockout(players(20, 4), { randomSeed: 42 }),
+    );
+  });
+
+  it("rejects seeds with gaps", () => {
+    expect(() => generateKnockout([{ id: "a", seed: 1 }, { id: "b", seed: 3 }])).toThrow(/Seeds/);
+  });
+
+  const aOf = (d: KnockoutDraw, id: string) => {
+    const s = d.matches.find((m) => m.id === id)!;
+    return [(s.a as { entrantId: string }).entrantId, (s.b as { entrantId: string }).entrantId];
+  };
+
+  it("advances winners to the final and reports finishes", () => {
+    let d = generateKnockout(players(4, 2), { randomSeed: 1 });
+    const [p1, x] = aOf(d, "KO-R1-M1");
+    const [y, p2] = aOf(d, "KO-R1-M2");
+    expect([p1, p2]).toEqual(["P1", "P2"]);
+    d = recordKnockoutResult(d, "KO-R1-M1", { winnerId: p1 });
+    d = recordKnockoutResult(d, "KO-R1-M2", { winnerId: y });
+    expect(aOf(d, "KO-R2-M1")).toEqual([p1, y]);
+    d = recordKnockoutResult(d, "KO-R2-M1", { winnerId: y, sets: [{ a: 4, b: 6 }, { a: 3, b: 6 }] });
+    const f = knockoutFinishes(d);
+    expect(f.get(y)).toBe("W");
+    expect(f.get(p1)).toBe("F");
+    expect(f.get(x)).toBe("SF");
+    expect(f.get(p2)).toBe("SF");
+  });
+
+  it("refuses to change a result once the next round is played", () => {
+    let d = generateKnockout(players(4, 2), { randomSeed: 1 });
+    const [, x] = aOf(d, "KO-R1-M1");
+    d = recordKnockoutResult(d, "KO-R1-M1", { winnerId: "P1" });
+    d = recordKnockoutResult(d, "KO-R1-M2", { winnerId: "P2" });
+    d = recordKnockoutResult(d, "KO-R2-M1", { winnerId: "P2" });
+    expect(() => recordKnockoutResult(d, "KO-R1-M1", { winnerId: x })).toThrow(/next match/);
+  });
+
+  it("rejects more seeds than half the draw", () => {
+    expect(() => generateKnockout(players(4, 3))).toThrow(/Too many seeds/);
+  });
+});
+
+describe("round robin", () => {
+  it("schedules everyone against everyone once, never twice in a round", () => {
+    const ids = ["a", "b", "c", "d", "e"];
+    const rounds = roundRobinSchedule(ids);
+    expect(rounds).toHaveLength(5);
+    const pairs = rounds.flat().map((p) => [...p].sort().join("-"));
+    expect(new Set(pairs).size).toBe(10);
+    for (const r of rounds) {
+      const seen = r.flat();
+      expect(new Set(seen).size).toBe(seen.length);
+    }
+  });
+
+  it("spreads seeds across groups and keeps sizes balanced", () => {
+    const d = generateRoundRobin(players(14, 4), { groupCount: 4, randomSeed: 3 });
+    expect(d.groups.map((g) => g.entrantIds.length).sort()).toEqual([3, 3, 4, 4]);
+    expect(d.groups.map((g) => g.entrantIds[0])).toEqual(["P1", "P2", "P3", "P4"]);
+  });
+
+  it("ranks by wins, then head-to-head for two level", () => {
+    let g: Group = generateRoundRobin(players(3), { randomSeed: 1 }).groups[0];
+    const play = (x: string, y: string) =>
+      g.matches.find(
+        (m) =>
+          m.a.kind === "ENTRANT" &&
+          m.b.kind === "ENTRANT" &&
+          [m.a.entrantId, m.b.entrantId].sort().join() === [x, y].sort().join(),
+      )!.id;
+    g = recordGroupResult(g, play("P1", "P2"), { winnerId: "P1" });
+    g = recordGroupResult(g, play("P2", "P3"), { winnerId: "P2" });
+    g = recordGroupResult(g, play("P1", "P3"), { winnerId: "P1" });
+    expect(groupStandings(g).map((s) => s.entrantId)).toEqual(["P1", "P2", "P3"]);
+  });
+
+  it("separates a three-way tie on set percentage", () => {
+    let g: Group = generateRoundRobin(players(3), { randomSeed: 1 }).groups[0];
+    const id = (x: string, y: string) =>
+      g.matches.find((m) => {
+        const ids = [m.a, m.b].map((s) => (s.kind === "ENTRANT" ? s.entrantId : ""));
+        return ids.includes(x) && ids.includes(y);
+      })!;
+    const res = (x: string, y: string, winner: string, setsWinner: number, setsLoser: number) => {
+      const m = id(x, y);
+      const aIsWinner = m.a.kind === "ENTRANT" && m.a.entrantId === winner;
+      const sets = [] as { a: number; b: number }[];
+      for (let i = 0; i < setsWinner; i++) sets.push(aIsWinner ? { a: 6, b: 2 } : { a: 2, b: 6 });
+      for (let i = 0; i < setsLoser; i++) sets.push(aIsWinner ? { a: 2, b: 6 } : { a: 6, b: 2 });
+      g = recordGroupResult(g, m.id, { winnerId: winner, sets });
+    };
+    res("P1", "P2", "P1", 2, 1); // P1 2-1
+    res("P2", "P3", "P2", 2, 0); // P2 2-0
+    res("P3", "P1", "P3", 2, 0); // P3 2-0
+    // sets: P1 2-3 (.4), P2 3-2 (.6), P3 2-2 (.5)
+    expect(groupStandings(g).map((s) => s.entrantId)).toEqual(["P2", "P3", "P1"]);
+  });
+});
+
+describe("mixed", () => {
+  it("crosses group winners and runners-up", () => {
+    expect(knockoutLayout(["A", "B"], 2)).toEqual(["A1", "B2", "A2", "B1"]);
+  });
+
+  it("keeps same-group qualifiers apart in a 4-group draw", () => {
+    const lines = knockoutLayout(["A", "B", "C", "D"], 2);
+    expect(lines).toHaveLength(8);
+    const half = (label: string) => (lines.indexOf(label) < 4 ? "top" : "bottom");
+    for (const g of ["A", "B", "C", "D"]) expect(half(`${g}1`)).not.toBe(half(`${g}2`));
+  });
+
+  it("gives byes to group winners when qualifiers are not a power of two", () => {
+    const lines = knockoutLayout(["A", "B", "C"], 2);
+    expect(lines.filter((x) => x === null)).toHaveLength(2);
+    // byes sit opposite A1 and B1
+    expect(lines[lines.indexOf("A1") ^ 1]).toBeNull();
+    expect(lines[lines.indexOf("B1") ^ 1]).toBeNull();
+  });
+
+  it("fills the knockout from finished groups", () => {
+    let d = generateMixed(players(8, 2), { groupCount: 2, qualifiersPerGroup: 2, randomSeed: 5 });
+    d = {
+      ...d,
+      groups: d.groups.map((g) => {
+        // lower entry index always wins
+        let out = g;
+        for (const m of g.matches) {
+          const a = (m.a as { entrantId: string }).entrantId;
+          const b = (m.b as { entrantId: string }).entrantId;
+          const winner = g.entrantIds.indexOf(a) < g.entrantIds.indexOf(b) ? a : b;
+          out = recordGroupResult(out, m.id, { winnerId: winner });
+        }
+        return out;
+      }),
+    };
+    const filled = fillKnockoutFromGroups(d);
+    const r1 = filled.knockout.matches.filter((m) => m.round === 1);
+    const A = d.groups[0].entrantIds;
+    const B = d.groups[1].entrantIds;
+    expect(r1[0].a).toEqual({ kind: "ENTRANT", entrantId: A[0] });
+    expect(r1[0].b).toEqual({ kind: "ENTRANT", entrantId: B[1] });
+    expect(r1[1].a).toEqual({ kind: "ENTRANT", entrantId: A[1] });
+    expect(r1[1].b).toEqual({ kind: "ENTRANT", entrantId: B[0] });
+  });
+
+  it("refuses to fill before groups finish", () => {
+    const d = generateMixed(players(8), { groupCount: 2, randomSeed: 5 });
+    expect(() => fillKnockoutFromGroups(d)).toThrow(/not finished/);
+  });
+});

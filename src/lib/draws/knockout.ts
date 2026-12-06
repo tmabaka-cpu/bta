@@ -1,0 +1,262 @@
+import { createRng, shuffle } from "./random";
+import type { Entrant, KnockoutDraw, Match, SetScore, Slot } from "./types";
+
+export function nextPowerOfTwo(n: number): number {
+  let p = 1;
+  while (p < n) p *= 2;
+  return p;
+}
+
+/**
+ * Standard bracket order: element i is the seeding rank that sits on line i
+ * (0-based, top to bottom). For 8: [1,8,5,4,3,6,7,2]. Seed 1 is on the top
+ * line and seed 2 on the bottom line. Rank r always meets rank size+1-r in
+ * round one, so seeds 1 and 2 can only meet in the final.
+ */
+export function bracketOrder(size: number): number[] {
+  if (size < 1 || (size & (size - 1)) !== 0) {
+    throw new Error(`Bracket size must be a power of two, got ${size}`);
+  }
+  let order = [1];
+  while (order.length < size) {
+    const n = order.length * 2;
+    order = order.flatMap((r, i) => (i % 2 === 0 ? [r, n + 1 - r] : [n + 1 - r, r]));
+  }
+  return order;
+}
+
+/** Round (1-based) in which bracket lines i and j could meet. */
+export function meetingRound(i: number, j: number): number {
+  let x = i ^ j;
+  let round = 0;
+  while (x > 0) {
+    round++;
+    x >>= 1;
+  }
+  return round;
+}
+
+/**
+ * Seed groups drawn by lot among themselves, following the usual practice:
+ * seed 1 and 2 are fixed, 3–4 are drawn into their two positions, 5–8 into
+ * theirs, 9–16, 17–32.
+ */
+function seedBand(seed: number): number {
+  if (seed <= 2) return seed;
+  let lo = 3;
+  let hi = 4;
+  while (seed > hi) {
+    lo = hi + 1;
+    hi = hi * 2;
+  }
+  return lo;
+}
+
+export interface KnockoutOptions {
+  /** Random seed for reproducible draws. Store it with the draw. */
+  randomSeed?: number;
+  /**
+   * Whether seeds 3–4, 5–8, ... are drawn by lot within their band
+   * (default true). When false, seeds sit in strict bracket-order positions.
+   */
+  drawSeedBands?: boolean;
+  /** Prefix for match ids, e.g. "KO". */
+  idPrefix?: string;
+}
+
+function validateEntrants(entrants: Entrant[]): void {
+  const ids = new Set<string>();
+  for (const e of entrants) {
+    if (ids.has(e.id)) throw new Error(`Duplicate entrant ${e.id}`);
+    ids.add(e.id);
+  }
+  const seeds = entrants
+    .filter((e) => e.seed !== undefined)
+    .map((e) => e.seed as number)
+    .sort((a, b) => a - b);
+  seeds.forEach((s, i) => {
+    if (s !== i + 1) {
+      throw new Error(
+        `Seeds must run 1..${seeds.length} without gaps or repeats (found ${seeds.join(", ")})`,
+      );
+    }
+  });
+}
+
+/**
+ * Generate a single-elimination draw. Byes go to the top seeds, unseeded
+ * entrants are placed by lot.
+ */
+export function generateKnockout(
+  entrants: Entrant[],
+  options: KnockoutOptions = {},
+): KnockoutDraw {
+  if (entrants.length < 2) throw new Error("A knockout draw needs at least 2 entrants");
+  validateEntrants(entrants);
+  const seedCount = entrants.filter((e) => e.seed !== undefined).length;
+  if (seedCount > nextPowerOfTwo(entrants.length) / 2) {
+    throw new Error("Too many seeds: at most half the draw size can be seeded");
+  }
+  const rng = createRng(options.randomSeed ?? Date.now());
+  const size = nextPowerOfTwo(entrants.length);
+  const order = bracketOrder(size);
+  const byes = size - entrants.length;
+
+  // rank -> slot
+  const byRank = new Map<number, Slot>();
+  const seeded = entrants
+    .filter((e) => e.seed !== undefined)
+    .sort((a, b) => (a.seed as number) - (b.seed as number));
+  const unseeded = entrants.filter((e) => e.seed === undefined);
+
+  // Place seeds, drawing within bands.
+  const drawBands = options.drawSeedBands ?? true;
+  let i = 0;
+  while (i < seeded.length) {
+    const band = seedBand(seeded[i].seed as number);
+    const members = seeded.filter((e) => seedBand(e.seed as number) === band);
+    const ranks = members.map((e) => e.seed as number);
+    const placed = drawBands ? shuffle(ranks, rng) : ranks;
+    members.forEach((e, k) => byRank.set(placed[k], { kind: "ENTRANT", entrantId: e.id }));
+    i += members.length;
+  }
+
+  // Byes go to seeds in seed order (not draw position), then to the
+  // strongest remaining positions. A bye sits on the rank opposite.
+  const rankOf = new Map<string, number>();
+  for (const [r, s] of byRank) if (s.kind === "ENTRANT") rankOf.set(s.entrantId, r);
+  const byeFor: number[] = seeded.map((e) => rankOf.get(e.id) as number);
+  for (let r = 1; r <= size / 2; r++) if (!byRank.has(r)) byeFor.push(r);
+  for (const r of byeFor.slice(0, byes)) byRank.set(size + 1 - r, { kind: "BYE" });
+
+  // Unseeded fill the rest by lot.
+  const freeRanks: number[] = [];
+  for (let r = 1; r <= size; r++) if (!byRank.has(r)) freeRanks.push(r);
+  const drawn = shuffle(unseeded, rng);
+  freeRanks.forEach((r, k) => byRank.set(r, { kind: "ENTRANT", entrantId: drawn[k].id }));
+
+  const lines = order.map((r) => byRank.get(r) as Slot);
+  return buildKnockoutFromLines(lines, options.idPrefix ?? "KO");
+}
+
+/**
+ * Build all rounds of a bracket from first-round lines and advance byes.
+ * Exported for the mixed format, which creates lines from group positions.
+ */
+export function buildKnockoutFromLines(lines: Slot[], idPrefix = "KO"): KnockoutDraw {
+  const size = lines.length;
+  const rounds = Math.log2(size);
+  const matches: Match[] = [];
+  const id = (round: number, pos: number) => `${idPrefix}-R${round}-M${pos}`;
+
+  for (let round = 1; round <= rounds; round++) {
+    const count = size / 2 ** round;
+    for (let pos = 1; pos <= count; pos++) {
+      const isLast = round === rounds;
+      const m: Match = {
+        id: id(round, pos),
+        round,
+        position: pos,
+        a:
+          round === 1
+            ? lines[(pos - 1) * 2]
+            : { kind: "TBD", fromMatchId: id(round - 1, pos * 2 - 1) },
+        b: round === 1 ? lines[(pos - 1) * 2 + 1] : { kind: "TBD", fromMatchId: id(round - 1, pos * 2) },
+        status: "PENDING",
+      };
+      if (!isLast) {
+        m.nextMatchId = id(round + 1, Math.ceil(pos / 2));
+        m.nextSide = pos % 2 === 1 ? "a" : "b";
+      }
+      matches.push(m);
+    }
+  }
+
+  const draw: KnockoutDraw = { format: "KNOCKOUT", size, rounds, matches };
+  for (const m of matches.filter((m) => m.round === 1)) resolveByes(draw, m);
+  return draw;
+}
+
+function resolveByes(draw: KnockoutDraw, m: Match): void {
+  const aBye = m.a.kind === "BYE";
+  const bBye = m.b.kind === "BYE";
+  if (!aBye && !bBye) return;
+  m.status = "BYE";
+  const other = aBye ? m.b : m.a;
+  if (other.kind === "ENTRANT") {
+    m.winnerId = other.entrantId;
+    advance(draw, m, { kind: "ENTRANT", entrantId: other.entrantId });
+  } else if (aBye && bBye) {
+    advance(draw, m, { kind: "BYE" });
+  }
+}
+
+function advance(draw: KnockoutDraw, m: Match, slot: Slot): void {
+  if (!m.nextMatchId || !m.nextSide) return;
+  const next = draw.matches.find((x) => x.id === m.nextMatchId);
+  if (!next) return;
+  next[m.nextSide] = slot;
+  resolveByes(draw, next);
+}
+
+export interface ResultInput {
+  winnerId: string;
+  sets?: SetScore[];
+  status?: "COMPLETED" | "WALKOVER" | "RETIRED";
+}
+
+/**
+ * Record a knockout result and move the winner into the next round.
+ * Returns a new draw object; the input is not mutated.
+ */
+export function recordKnockoutResult(
+  draw: KnockoutDraw,
+  matchId: string,
+  result: ResultInput,
+): KnockoutDraw {
+  const copy: KnockoutDraw = structuredClone(draw);
+  const m = copy.matches.find((x) => x.id === matchId);
+  if (!m) throw new Error(`No match ${matchId}`);
+  const players = [m.a, m.b]
+    .filter((s): s is Extract<Slot, { kind: "ENTRANT" }> => s.kind === "ENTRANT")
+    .map((s) => s.entrantId);
+  if (players.length !== 2) throw new Error(`Match ${matchId} does not have two players yet`);
+  if (!players.includes(result.winnerId)) {
+    throw new Error(`${result.winnerId} is not playing in match ${matchId}`);
+  }
+  if (m.nextMatchId) {
+    const next = copy.matches.find((x) => x.id === m.nextMatchId);
+    if (next && next.status !== "PENDING" && next.status !== "BYE") {
+      throw new Error(`Cannot change ${matchId}: the next match already has a result`);
+    }
+  }
+  m.status = result.status ?? "COMPLETED";
+  m.winnerId = result.winnerId;
+  m.sets = result.sets;
+  advance(copy, m, { kind: "ENTRANT", entrantId: result.winnerId });
+  return copy;
+}
+
+/**
+ * Final finishing position for each entrant, as the round they lost in.
+ * Used by the ranking points engine: "W" winner, "F" finalist, "SF", "QF",
+ * then "R16", "R32", ... Entrants still alive are omitted.
+ */
+export function knockoutFinishes(draw: KnockoutDraw): Map<string, string> {
+  const out = new Map<string, string>();
+  const label = (round: number) => {
+    const remaining = 2 ** (draw.rounds - round + 1);
+    if (remaining === 2) return "F";
+    if (remaining === 4) return "SF";
+    if (remaining === 8) return "QF";
+    return `R${remaining}`;
+  };
+  for (const m of draw.matches) {
+    if (m.status === "PENDING" || m.status === "BYE" || !m.winnerId) continue;
+    for (const s of [m.a, m.b]) {
+      if (s.kind === "ENTRANT" && s.entrantId !== m.winnerId) out.set(s.entrantId, label(m.round));
+    }
+    if (m.round === draw.rounds) out.set(m.winnerId, "W");
+  }
+  return out;
+}
