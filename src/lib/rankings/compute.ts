@@ -6,6 +6,9 @@ export type PointEntry = {
   tournamentId: string;
   tournamentEndDate: Date;
   points: number;
+  // True when the player is no longer in this category's age group this
+  // calendar year (e.g. turned 15 with U14 points). Kept in history only.
+  agedOut?: boolean;
 };
 
 export type RankingRules = {
@@ -15,7 +18,11 @@ export type RankingRules = {
 
 export const DEFAULT_RANKING_RULES: RankingRules = { bestN: 6, windowWeeks: 52 };
 
-export type EntryWithFlag<E extends PointEntry> = E & { counted: boolean; expired: boolean };
+export type EntryWithFlag<E extends PointEntry> = E & {
+  counted: boolean;
+  expired: boolean;
+  agedOut: boolean;
+};
 
 export type RankingRow = {
   playerId: string;
@@ -29,7 +36,10 @@ function windowStart(asOf: Date, rules: RankingRules): Date {
   return new Date(asOf.getTime() - rules.windowWeeks * 7 * 24 * 60 * 60 * 1000);
 }
 
-/** Marks each of one player's entries as counted / expired. */
+/**
+ * Marks each of one player's entries as counted / expired / aged out.
+ * Zero-point entries (grade D, non-ranking) never count.
+ */
 export function flagPlayerEntries<E extends PointEntry>(
   entries: E[],
   asOf: Date = new Date(),
@@ -37,13 +47,17 @@ export function flagPlayerEntries<E extends PointEntry>(
 ): EntryWithFlag<E>[] {
   const start = windowStart(asOf, rules);
   const live = entries
-    .filter((e) => e.tournamentEndDate >= start && e.tournamentEndDate <= asOf)
+    .filter(
+      (e) =>
+        e.points > 0 && !e.agedOut && e.tournamentEndDate >= start && e.tournamentEndDate <= asOf,
+    )
     .sort((a, b) => b.points - a.points || +b.tournamentEndDate - +a.tournamentEndDate);
   const counted = new Set(live.slice(0, rules.bestN));
   return entries.map((e) => ({
     ...e,
     counted: counted.has(e),
     expired: e.tournamentEndDate < start,
+    agedOut: !!e.agedOut,
   }));
 }
 

@@ -103,6 +103,11 @@ describe("matchImport", () => {
     expect(codes(r2.results[0])).toEqual(["OVER_AGE_FOR_CATEGORY"]);
   });
 
+  it("lets juniors and veterans enter Open", () => {
+    const open: CategoryRules = { code: "MS", name: "Men's Singles", gender: "MALE" };
+    expect(run([{ Code: "BTA00001" }], open).results[0].status).toBe("OK");
+  });
+
   it("lets juniors play up in an older age group but not down", () => {
     const boysU18: CategoryRules = { code: "BS18", name: "Boys U18", gender: "MALE", maxAge: 18 };
     const boysU12: CategoryRules = { code: "BS12", name: "Boys U12", gender: "MALE", maxAge: 12 };
@@ -122,6 +127,31 @@ describe("matchImport", () => {
     });
     expect(codes(r.results[0])).toEqual(["ALREADY_ENTERED"]);
     expect(codes(r.results[1])).toEqual(["INVALID_SEED"]);
+  });
+});
+
+describe("doubles pairs", () => {
+  const boysU14D: CategoryRules = { code: "BD14", name: "Boys U14 Doubles", gender: "MALE", maxAge: 14, doubles: true };
+
+  it("pairs rows by the Pair column and shares the seed", () => {
+    const r = run([
+      { Code: "BTA00001", Pair: 1, Seed: 1 },
+      { Code: "BTA00002", Pair: "1", Seed: 1 },
+    ], boysU14D);
+    expect(r.results.map((x) => x.status)).toEqual(["OK", "OK"]);
+  });
+
+  it("blocks a pair when one partner is blocked, and flags incomplete or missing pairs", () => {
+    const r = run([
+      { Code: "BTA00001", Pair: "A" },
+      { Code: "BTA00003", Pair: "A" }, // girl
+      { Code: "BTA00002", Pair: "B" },
+      { Code: "BTA00002" },
+    ], boysU14D);
+    expect(codes(r.results[0])).toEqual(["PARTNER_BLOCKED"]);
+    expect(codes(r.results[1])).toEqual(["WRONG_GENDER_FOR_CATEGORY"]);
+    expect(codes(r.results[2])).toEqual(["PAIR_INCOMPLETE"]);
+    expect(codes(r.results[3])).toContain("PAIR_MISSING");
   });
 });
 

@@ -37,6 +37,7 @@ CREATE TABLE "TournamentEntry" (
     "id" TEXT NOT NULL,
     "eventId" TEXT NOT NULL,
     "playerId" TEXT NOT NULL,
+    "partnerId" TEXT,
     "seed" INTEGER,
     "source" "EntrySource" NOT NULL DEFAULT 'MANUAL',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -72,6 +73,9 @@ CREATE UNIQUE INDEX "TournamentEntry_eventId_playerId_key" ON "TournamentEntry"(
 -- CreateIndex
 CREATE UNIQUE INDEX "TournamentEntry_eventId_seed_key" ON "TournamentEntry"("eventId", "seed");
 
+-- CreateIndex
+CREATE UNIQUE INDEX "TournamentEntry_eventId_partnerId_key" ON "TournamentEntry"("eventId", "partnerId");
+
 -- AddForeignKey
 ALTER TABLE "Tournament" ADD CONSTRAINT "Tournament_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
@@ -86,6 +90,9 @@ ALTER TABLE "TournamentEntry" ADD CONSTRAINT "TournamentEntry_eventId_fkey" FORE
 
 -- AddForeignKey
 ALTER TABLE "TournamentEntry" ADD CONSTRAINT "TournamentEntry_playerId_fkey" FOREIGN KEY ("playerId") REFERENCES "Player"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "TournamentEntry" ADD CONSTRAINT "TournamentEntry_partnerId_fkey" FOREIGN KEY ("partnerId") REFERENCES "Player"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "PlayerImport" ADD CONSTRAINT "PlayerImport_eventId_fkey" FOREIGN KEY ("eventId") REFERENCES "TournamentEvent"("id") ON DELETE CASCADE ON UPDATE CASCADE;

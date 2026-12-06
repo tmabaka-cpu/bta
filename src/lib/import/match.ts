@@ -1,3 +1,4 @@
+import { competitionAge, effectiveAgeGroupLabel } from "@/lib/age-groups";
 import { normalizeId } from "./normalize";
 import type {
   CategoryRules,
@@ -91,16 +92,12 @@ export function sameName(imported: string[], master: string[]): boolean {
 const sameDay = (a: Date, b: Date) => a.toISOString().slice(0, 10) === b.toISOString().slice(0, 10);
 const fmt = (d: Date) => d.toISOString().slice(0, 10);
 
-/** Age the player reaches during the calendar year of the cut-off date. */
-export function ageInYear(dob: Date, cutoff: Date): number {
-  return cutoff.getUTCFullYear() - dob.getUTCFullYear();
-}
 
 export interface MatchOptions {
   /**
-   * Date used for age eligibility. Default is the tournament start date's
-   * year: a player is "Under 14" if they turn 14 or younger in that year
-   * (the usual junior tennis rule).
+   * Date used for age eligibility, normally the tournament start date.
+   * Only its year matters: a player's age is the age they turn on their
+   * birthday that year (BTA rule, see src/lib/age-groups.ts).
    */
   eligibilityDate: Date;
   /** Master player ids already entered in this category. */
@@ -282,13 +279,14 @@ export function matchImport(
         message: `${category.name} is for ${category.gender.toLowerCase()} players`,
       });
     }
-    const age = ageInYear(player.dateOfBirth, options.eligibilityDate);
+    const year = options.eligibilityDate.getUTCFullYear();
+    const age = competitionAge(player.dateOfBirth, year);
     if (category.maxAge != null && age > category.maxAge) {
       flags.push({
         code: "OVER_AGE_FOR_CATEGORY",
         severity: "ERROR",
         systemValue: fmt(player.dateOfBirth),
-        message: `Turns ${age} in ${options.eligibilityDate.getUTCFullYear()}, over the ${category.name} limit of ${category.maxAge}`,
+        message: `Turns ${age} in ${year} (age group ${effectiveAgeGroupLabel(age)}), too old for ${category.name}. Players can only play their own age group or an older one`,
       });
     }
     if (category.minAge != null && age < category.minAge) {
@@ -296,7 +294,7 @@ export function matchImport(
         code: "UNDER_AGE_FOR_CATEGORY",
         severity: "ERROR",
         systemValue: fmt(player.dateOfBirth),
-        message: `Turns ${age} in ${options.eligibilityDate.getUTCFullYear()}, under the ${category.name} minimum of ${category.minAge}`,
+        message: `Turns ${age} in ${year}, under the ${category.name} minimum age of ${category.minAge}`,
       });
     }
     if (options.alreadyEntered?.has(player.id)) {
@@ -321,21 +319,25 @@ export function matchImport(
   });
 
   // Duplicate seeds
-  const seedRows = new Map<number, number>();
+  const seedRows = new Map<number, RowResult>();
   for (const r of results) {
     const s = r.row.seed;
     if (s === undefined) continue;
-    if (seedRows.has(s)) {
+    const first = seedRows.get(s);
+    const samePair = category.doubles && first && r.row.pair && first.row.pair?.trim().toUpperCase() === r.row.pair.trim().toUpperCase();
+    if (first && !samePair) {
       r.flags.push({
         code: "INVALID_SEED",
         severity: "ERROR",
         field: "seed",
         importValue: String(s),
-        message: `Seed ${s} is also given on row ${seedRows.get(s)}`,
+        message: `Seed ${s} is also given on row ${first.row.rowNumber}`,
       });
       r.status = "BLOCKED";
-    } else seedRows.set(s, r.row.rowNumber);
+    } else if (!first) seedRows.set(s, r);
   }
+
+  if (category.doubles) checkPairs(results);
 
   const summary = {
     total: results.length,
@@ -353,4 +355,59 @@ function finish(r: Omit<RowResult, "status">): RowResult {
       ? "REVIEW"
       : "OK";
   return { ...r, status };
+}
+
+/**
+ * Doubles: rows with the same "Pair" value are partners. A pair needs
+ * exactly two players; if either is blocked, both are. Seeds belong to
+ * the pair, so the two rows must not give different seeds.
+ */
+function checkPairs(results: RowResult[]): void {
+  const byPair = new Map<string, RowResult[]>();
+  for (const r of results) {
+    const key = r.row.pair?.trim().toUpperCase();
+    if (!key) {
+      r.flags.push({ code: "PAIR_MISSING", severity: "ERROR", field: "pair", message: "Doubles row has no Pair value to show who the partner is" });
+      continue;
+    }
+    byPair.set(key, [...(byPair.get(key) ?? []), r]);
+  }
+  for (const [key, rows] of byPair) {
+    if (rows.length === 1) {
+      rows[0].flags.push({ code: "PAIR_INCOMPLETE", severity: "ERROR", field: "pair", importValue: key, message: `Pair ${key} has only one player` });
+    } else if (rows.length > 2) {
+      for (const r of rows) {
+        r.flags.push({
+          code: "PAIR_TOO_LARGE",
+          severity: "ERROR",
+          field: "pair",
+          importValue: key,
+          message: `Pair ${key} is used on ${rows.length} rows (${rows.map((x) => x.row.rowNumber).join(", ")})`,
+        });
+      }
+    } else {
+      const [a, b] = rows;
+      if (a.row.seed && b.row.seed && a.row.seed !== b.row.seed) {
+        for (const r of rows) {
+          r.flags.push({ code: "PAIR_SEED_CONFLICT", severity: "ERROR", field: "seed", message: `Pair ${key} has two different seeds` });
+        }
+      }
+      for (const [r, partner] of [[a, b], [b, a]] as const) {
+        if (partner.flags.some((f) => f.severity === "ERROR" && f.code !== "PARTNER_BLOCKED")) {
+          r.flags.push({ code: "PARTNER_BLOCKED", severity: "ERROR", message: `Partner on row ${partner.row.rowNumber} is blocked` });
+        }
+      }
+    }
+  }
+  for (const r of results) r.status = finish(r).status;
+}
+
+/** Rows of a doubles report grouped into pairs (only complete pairs of two). */
+export function pairsOf(results: RowResult[]): RowResult[][] {
+  const byPair = new Map<string, RowResult[]>();
+  for (const r of results) {
+    const key = r.row.pair?.trim().toUpperCase();
+    if (key) byPair.set(key, [...(byPair.get(key) ?? []), r]);
+  }
+  return [...byPair.values()].filter((p) => p.length === 2);
 }

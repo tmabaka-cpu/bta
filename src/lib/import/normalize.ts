@@ -11,6 +11,7 @@ const HEADER_ALIASES: Record<keyof Omit<ImportRow, "rowNumber" | "parseIssues" |
   gender: ["gender", "sex"],
   club: ["club", "clubname", "team"],
   seed: ["seed", "seeding", "seedno"],
+  pair: ["pair", "pairno", "pairnumber", "pairid", "doublespair", "partnership"],
 };
 
 export const headerKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");

@@ -4,6 +4,8 @@
 import { PrismaClient, type FinishRound, type TournamentGrade } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { nextPlayerCode } from "../src/lib/player-code";
+import { standardCategories } from "../src/lib/categories";
+import { saveBand } from "../src/lib/veterans";
 
 const prisma = new PrismaClient();
 
@@ -20,17 +22,20 @@ async function main() {
     await prisma.user.upsert({ where: { email }, update: {}, create: { email, name, role, passwordHash: hash } });
   }
 
-  // ASSUMPTION: categories to confirm with BTA.
-  const categories = [
-    ["MS", "Men's Singles", "MALE", null],
-    ["WS", "Women's Singles", "FEMALE", null],
-    ["BS18", "Boys U18 Singles", "MALE", 18],
-    ["GS18", "Girls U18 Singles", "FEMALE", 18],
-    ["BS14", "Boys U14 Singles", "MALE", 14],
-    ["GS14", "Girls U14 Singles", "FEMALE", 14],
-  ] as const;
-  for (const [code, name, gender, maxAge] of categories) {
-    await prisma.rankingCategory.upsert({ where: { code }, update: {}, create: { code, name, gender, maxAge } });
+  for (const c of standardCategories()) {
+    await prisma.rankingCategory.upsert({ where: { code: c.code }, update: c, create: c });
+  }
+  // Categories from before the singles/doubles split that are no longer standard.
+  const codes = standardCategories().map((c) => c.code);
+  await prisma.rankingCategory.updateMany({
+    where: { code: { notIn: codes }, veteransBandId: null },
+    data: { active: false },
+  });
+
+  // ASSUMPTION: one starting band, 35+; the Technical Manager can change it
+  // and add more on the Age groups page.
+  if ((await prisma.veteransBand.count()) === 0) {
+    await saveBand(null, { name: "35+", minAge: 35, maxAge: null, includeMen: true, includeWomen: true, active: true });
   }
 
   // Draft points table (pending BTA sign-off): [A, B, C].
@@ -66,6 +71,7 @@ async function main() {
     ["Neo", "Sebina", "FEMALE", "2003-07-02", "223421112", gab.id, "Mogoditshane", "Kweneng"],
     ["Tumelo", "Kgosi", "MALE", "1998-11-20", "323411113", fran.id, "Francistown", "Francistown"],
     ["Lorato", "Dube", "FEMALE", "2005-01-09", "423421114", fran.id, "Tonota", "Central"],
+    ["Thato", "Ramotswe", "MALE", "2012-04-30", "523411115", gab.id, "Tlokweng", "South-East"],
   ] as const;
   const ids: string[] = [];
   for (const [firstName, lastName, gender, dob, idNumber, clubId, village, district] of samples) {
@@ -109,6 +115,18 @@ async function main() {
   await award(ids[2], "MS", "RUNNER_UP");
   await award(ids[1], "WS", "WINNER");
   await award(ids[3], "WS", "SEMI_FINAL");
+  await award(ids[0], "MD", "WINNER"); // doubles: each partner gets the team's points
+  await award(ids[2], "MD", "WINNER");
+  await award(ids[4], "BS14", "WINNER"); // a 14-year-old: these points drop off on 1 January
+  await award(ids[4], "BS16", "SEMI_FINAL"); // playing up an age group
+
+  // A grade D (non-ranking) event: kept in history, carries no points.
+  const d = await prisma.tournament.create({
+    data: { name: "Sample Club Night (grade D)", grade: "D", startDate: new Date("2026-10-03"), endDate: new Date("2026-10-03"), venue: "Gaborone" },
+  });
+  await prisma.rankingPointEntry.create({
+    data: { playerId: ids[0], tournamentId: d.id, categoryCode: "MS", finish: "WINNER", tournamentEndDate: d.endDate, basePoints: 0, points: 0 },
+  });
 }
 
 main()

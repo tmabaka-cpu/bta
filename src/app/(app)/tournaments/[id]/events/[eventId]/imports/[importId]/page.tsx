@@ -60,7 +60,7 @@ export default async function ImportReviewPage({
 
       <p className="text-sm">
         <b>Ready</b> rows match the master file exactly and will be entered. <b>Check</b> rows matched a player but
-        something differs; tick the ones to enter. <b>Blocked</b> rows can&apos;t be entered until the file or the
+        something differs; tick the ones to enter (in doubles, tick both partners). <b>Blocked</b> rows can&apos;t be entered until the file or the
         master file is fixed. Fix master file details from the player&apos;s page, then upload the list again.
       </p>
 
@@ -95,6 +95,7 @@ export default async function ImportReviewPage({
                   {r.row.code && <span className="code">{r.row.code} </span>}
                   {importedName(r)}
                   {r.row.seed && <span className="muted"> · seed {r.row.seed}</span>}
+                  {r.row.pair && <span className="muted"> · pair {r.row.pair}</span>}
                 </td>
                 <td>
                   {r.player ? (

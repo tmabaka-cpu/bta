@@ -40,13 +40,16 @@ export async function readPlayerList(data: Uint8Array, fileName: string): Promis
   return gridToRows(grid);
 }
 
-export const TEMPLATE_HEADERS = ["BTA Code", "First Name", "Surname", "ID Number", "Date of Birth", "Gender", "Club", "Seed"];
+export const TEMPLATE_HEADERS = ["BTA Code", "First Name", "Surname", "ID Number", "Date of Birth", "Gender", "Club", "Seed", "Pair"];
 
-/** Blank template for tournament managers, as .xlsx bytes. */
+/**
+ * Blank template for tournament managers, as .xlsx bytes. "Pair" is only
+ * used for doubles: give both partners the same pair value (e.g. 1, 2, 3).
+ */
 export async function playerListTemplate(): Promise<Buffer> {
   const data = [
     TEMPLATE_HEADERS,
-    ["BTA00001", "Kagiso", "Molefe", "123456789", new Date(Date.UTC(2012, 2, 25)), "M", "Gaborone Tennis Club", 1],
+    ["BTA00001", "Kagiso", "Molefe", "123456789", new Date(Date.UTC(2012, 2, 25)), "M", "Gaborone Tennis Club", 1, null],
   ];
   return writeExcelFile(data, {
     sheet: "Players",

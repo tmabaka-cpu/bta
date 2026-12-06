@@ -7,7 +7,14 @@ import { Flash } from "../ui";
 export default async function NewTournamentPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   await requirePermission("tournaments:manage");
   const { error } = await searchParams;
-  const categories = await prisma.rankingCategory.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  const categories = await prisma.rankingCategory.findMany({
+    where: { active: true },
+    orderBy: [{ eventType: "asc" }, { ageGroupKind: "asc" }, { gender: "asc" }, { maxAge: "asc" }, { minAge: "asc" }],
+  });
+  const groups = [
+    ["Singles", categories.filter((c) => c.eventType === "SINGLES")],
+    ["Doubles", categories.filter((c) => c.eventType === "DOUBLES")],
+  ] as const;
 
   return (
     <div className="max-w-3xl">
@@ -34,6 +41,7 @@ export default async function NewTournamentPage({ searchParams }: { searchParams
                 <option value="A">A (highest points)</option>
                 <option value="B">B</option>
                 <option value="C">C</option>
+                <option value="D">D (no ranking points)</option>
               </select>
             </label>
             <label className="field">
@@ -57,13 +65,18 @@ export default async function NewTournamentPage({ searchParams }: { searchParams
         <fieldset>
           <legend>Categories played</legend>
           <p className="muted mb-2 text-sm">You can add more later.</p>
-          <div className="grid3">
-            {categories.map((c) => (
-              <label key={c.code} className="flex items-center gap-2">
-                <input type="checkbox" name="categories" value={c.code} /> {c.name}
-              </label>
-            ))}
-          </div>
+          {groups.map(([label, list]) => (
+            <div key={label} className="mb-3">
+              <h3 className="text-sm">{label}</h3>
+              <div className="grid3">
+                {list.map((c) => (
+                  <label key={c.code} className="flex items-center gap-2">
+                    <input type="checkbox" name="categories" value={c.code} /> {c.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
         </fieldset>
         <div className="flex gap-3">
           <button className="btn-primary">Create tournament</button>

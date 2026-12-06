@@ -45,7 +45,7 @@ const dateField = z
 const tournamentSchema = z
   .object({
     name: z.string().trim().min(3, "Name is required"),
-    grade: z.enum(["A", "B", "C"], { message: "Choose a grade" }),
+    grade: z.enum(["A", "B", "C", "D"], { message: "Choose a grade" }),
     startDate: dateField,
     endDate: dateField,
     venue: z.string().trim().optional().transform((v) => v || null),
@@ -89,8 +89,8 @@ export async function addEntryAction(tournamentId: string, eventId: string, form
     const seed = seedRaw ? Number(seedRaw) : null;
     if (seed !== null && (!Number.isInteger(seed) || seed < 1)) throw new TournamentError("Seed must be a whole number from 1");
     try {
-      const p = await addEntryByCode(eventId, code, seed);
-      return `${p.code} ${p.firstName} ${p.lastName} entered`;
+      const who = await addEntryByCode(eventId, code, seed, String(formData.get("partnerCode") ?? ""));
+      return `${who} entered`;
     } catch (e) {
       if ((e as { code?: string }).code === "P2002") {
         throw new TournamentError("That player is already entered, or that seed is taken");
@@ -144,8 +144,9 @@ export async function applyImportAction(tournamentId: string, eventId: string, i
   await requirePermission("tournaments:manage");
   const rows = formData.getAll("accept").map(Number).filter(Number.isInteger);
   await guarded(eventPath(tournamentId, eventId), async () => {
-    const n = await applyImport(importId, rows);
-    return `${n} player${n === 1 ? "" : "s"} entered from the import`;
+    const { created: n, doubles } = await applyImport(importId, rows);
+    const noun = doubles ? "pair" : "player";
+    return `${n} ${noun}${n === 1 ? "" : "s"} entered from the import`;
   });
 }
 

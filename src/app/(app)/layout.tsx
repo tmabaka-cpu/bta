@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/players">Players</Link>
             <Link href="/tournaments">Tournaments</Link>
             <Link href="/rankings">Rankings</Link>
+            {can(user.role, "settings:edit") && <Link href="/settings">Age groups</Link>}
             {can(user.role, "users:manage") && <Link href="/users">Staff accounts</Link>}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">

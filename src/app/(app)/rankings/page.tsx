@@ -3,11 +3,36 @@ import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/session";
 import { getCategoryRanking } from "@/lib/rankings/queries";
 
-export default async function RankingsPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
+const KIND_ORDER = { JUNIOR: 0, OPEN: 1, VETERANS: 2 } as const;
+
+export default async function RankingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ c?: string; e?: string }>;
+}) {
   await requirePermission("rankings:view");
-  const categories = await prisma.rankingCategory.findMany({ where: { active: true }, orderBy: { code: "asc" } });
-  const { c } = await searchParams;
-  const current = categories.find((x) => x.code === c) ?? categories[0];
+  const { c, e } = await searchParams;
+  const all = await prisma.rankingCategory.findMany({ where: { active: true } });
+  all.sort(
+    (a, b) =>
+      KIND_ORDER[a.ageGroupKind] - KIND_ORDER[b.ageGroupKind] ||
+      (a.maxAge ?? 0) - (b.maxAge ?? 0) ||
+      (a.gender ?? "").localeCompare(b.gender ?? ""),
+  );
+  const selected = all.find((x) => x.code === c);
+  const eventType = selected?.eventType ?? (e === "DOUBLES" ? "DOUBLES" : "SINGLES");
+  const categories = all.filter((x) => x.eventType === eventType);
+  // Default to the first category in this event that has any points.
+  const withPoints = new Set(
+    (
+      await prisma.rankingPointEntry.findMany({
+        where: { points: { gt: 0 }, category: { eventType } },
+        distinct: ["categoryCode"],
+        select: { categoryCode: true },
+      })
+    ).map((x) => x.categoryCode),
+  );
+  const current = selected ?? categories.find((x) => withPoints.has(x.code)) ?? categories[0];
   const table = current ? await getCategoryRanking(current.code) : [];
   const players = await prisma.player.findMany({
     where: { id: { in: table.map((r) => r.playerId) } },
@@ -18,13 +43,20 @@ export default async function RankingsPage({ searchParams }: { searchParams: Pro
   return (
     <div>
       <h1>Rankings</h1>
-      <p className="muted mb-4">Best 6 results in the last 52 weeks. Draft rules, pending BTA sign-off.</p>
+      <p className="muted mb-4">Best 6 results in the last 52 weeks. Junior points stop counting once a player outgrows the age group on 1 January.</p>
+      <div className="mb-3 flex gap-2">
+        {(["SINGLES", "DOUBLES"] as const).map((ev) => (
+          <Link key={ev} href={`/rankings?e=${ev}`} className={ev === eventType ? "btn-primary" : "btn"}>
+            {ev === "SINGLES" ? "Singles" : "Doubles"}
+          </Link>
+        ))}
+      </div>
       <div className="mb-4 flex flex-wrap gap-2">
         {categories.map((cat) => (
           <Link
             key={cat.code}
             href={`/rankings?c=${cat.code}`}
-            className={cat.code === current?.code ? "btn-primary" : "btn"}
+            className={cat.code === current?.code ? "btn-primary text-sm" : "btn text-sm"}
           >
             {cat.name}
           </Link>

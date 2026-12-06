@@ -13,6 +13,8 @@ import {
   uploadListAction,
 } from "../../../actions";
 import { DrawView } from "../../../DrawView";
+import { entryName } from "@/lib/tournaments/service";
+import { competitionAge, effectiveAgeGroupLabel } from "@/lib/age-groups";
 import { Flash, FORMAT_LABELS, fmtDate } from "../../../ui";
 
 export default async function EventPage({
@@ -31,7 +33,7 @@ export default async function EventPage({
       tournament: true,
       category: true,
       entries: {
-        include: { player: { include: { club: true } } },
+        include: { player: { include: { club: true } }, partner: { include: { club: true } } },
         orderBy: [{ seed: { sort: "asc", nulls: "last" } }, { player: { lastName: "asc" } }],
       },
       imports: { orderBy: { uploadedAt: "desc" }, take: 10, include: { uploadedBy: { select: { name: true } } } },
@@ -40,9 +42,9 @@ export default async function EventPage({
   if (!event || event.tournamentId !== id) notFound();
   const manage = can(user.role, "tournaments:manage") && !event.drawLocked;
   const draw = event.draw as unknown as Draw | null;
-  const names = new Map(
-    event.entries.map((e) => [e.playerId, { label: `${e.player.firstName} ${e.player.lastName}`, seed: e.seed }]),
-  );
+  const doubles = event.category.eventType === "DOUBLES";
+  const names = new Map(event.entries.map((e) => [e.id, { label: entryName(e), seed: e.seed }]));
+  const year = event.tournament.startDate.getUTCFullYear();
   const bind = <A extends unknown[], R>(fn: (t: string, e: string, ...a: A) => R) => fn.bind(null, id, eventId);
 
   return (
@@ -53,8 +55,11 @@ export default async function EventPage({
         </Link>
         <h1>{event.category.name}</h1>
         <p className="muted">
-          Grade {event.tournament.grade} · {fmtDate(event.tournament.startDate)} · {event.entries.length} entries
-          {event.category.maxAge && ` · age limit ${event.category.maxAge} (age reached in ${event.tournament.startDate.getUTCFullYear()})`}
+          Grade {event.tournament.grade}
+          {event.tournament.grade === "D" && " (no ranking points)"} · {fmtDate(event.tournament.startDate)} ·{" "}
+          {event.entries.length} {doubles ? "pairs" : "entries"}
+          {event.category.maxAge !== null && ` · players aged ${event.category.maxAge} or younger in ${year}`}
+          {event.category.minAge !== null && ` · players aged ${event.category.minAge} or older in ${year}`}
         </p>
       </div>
       <Flash error={sp.error} notice={sp.notice} />
@@ -68,7 +73,8 @@ export default async function EventPage({
             <form action={bind(uploadListAction)} className="card space-y-2">
               <h3>Import a player list</h3>
               <p className="muted text-sm">
-                Excel (.xlsx) or CSV. Each row is checked against the player master files before anyone is entered.{" "}
+                Excel (.xlsx) or CSV. Each row is checked against the player master files before anyone is entered.
+                {doubles && " One row per player; give partners the same value in the Pair column."}{" "}
                 <a href="/api/tournaments/template" className="link">
                   Download the template
                 </a>
@@ -80,9 +86,10 @@ export default async function EventPage({
               </div>
             </form>
             <form action={bind(addEntryAction)} className="card space-y-2">
-              <h3>Add one player</h3>
+              <h3>{doubles ? "Add one pair" : "Add one player"}</h3>
               <div className="flex flex-wrap gap-2">
                 <input name="code" placeholder="BTA code, e.g. BTA00012" required />
+                {doubles && <input name="partnerCode" placeholder="Partner's BTA code" required />}
                 <input name="seed" placeholder="Seed" className="w-20" inputMode="numeric" />
                 <button className="btn">Add</button>
               </div>
@@ -98,7 +105,7 @@ export default async function EventPage({
                 <th>Code</th>
                 <th>Name</th>
                 <th>Club</th>
-                <th>Date of birth</th>
+                <th>Date of birth (age group)</th>
                 <th>Source</th>
                 {manage && <th />}
               </tr>
@@ -114,15 +121,36 @@ export default async function EventPage({
                     )}
                   </td>
                   <td>
-                    <Link href={`/players/${e.playerId}`} className="link code">
-                      {e.player.code}
-                    </Link>
+                    {[e.player, e.partner].flatMap((p) =>
+                      p
+                        ? [
+                            <div key={p.id}>
+                              <Link href={`/players/${p.id}`} className="link code">
+                                {p.code}
+                              </Link>
+                            </div>,
+                          ]
+                        : [],
+                    )}
                   </td>
                   <td>
-                    {e.player.lastName}, {e.player.firstName}
+                    {[e.player, e.partner].flatMap((p) => (p ? [<div key={p.id}>{p.lastName}, {p.firstName}</div>] : []))}
                   </td>
-                  <td>{e.player.club?.name ?? "—"}</td>
-                  <td>{fmtDate(e.player.dateOfBirth)}</td>
+                  <td>
+                    {[e.player, e.partner].flatMap((p) => (p ? [<div key={p.id}>{p.club?.name ?? "—"}</div>] : []))}
+                  </td>
+                  <td>
+                    {[e.player, e.partner].flatMap((p) =>
+                      p
+                        ? [
+                            <div key={p.id}>
+                              {fmtDate(p.dateOfBirth)}{" "}
+                              <span className="muted">({effectiveAgeGroupLabel(competitionAge(p.dateOfBirth, year))})</span>
+                            </div>,
+                          ]
+                        : [],
+                    )}
+                  </td>
                   <td className="muted">{e.source === "IMPORT" ? "Import" : "Added"}</td>
                   {manage && (
                     <td>

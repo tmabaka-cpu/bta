@@ -7,7 +7,15 @@ import {
   type Draw,
   type Entrant,
 } from "@/lib/draws";
-import { matchImport, type ImportReport, type ImportRow, type MasterPlayer } from "@/lib/import";
+import {
+  matchImport,
+  pairsOf,
+  type CategoryRules,
+  type ImportReport,
+  type ImportRow,
+  type MasterPlayer,
+  type RowResult,
+} from "@/lib/import";
 
 export class TournamentError extends Error {}
 
@@ -33,6 +41,23 @@ async function clearDraw(tx: Prisma.TransactionClient, eventId: string) {
     where: { id: eventId },
     data: { draw: Prisma.DbNull, drawGeneratedAt: null, drawRandomSeed: null },
   });
+}
+
+type CategoryRow = Prisma.RankingCategoryGetPayload<object>;
+
+export const categoryRules = (c: CategoryRow): CategoryRules => ({
+  code: c.code,
+  name: c.name,
+  gender: c.gender,
+  minAge: c.minAge,
+  maxAge: c.maxAge,
+  doubles: c.eventType === "DOUBLES",
+});
+
+/** Ids of every player already in an event, as player or doubles partner. */
+async function enteredPlayerIds(eventId: string): Promise<Set<string>> {
+  const rows = await prisma.tournamentEntry.findMany({ where: { eventId }, select: { playerId: true, partnerId: true } });
+  return new Set(rows.flatMap((r) => (r.partnerId ? [r.playerId, r.partnerId] : [r.playerId])));
 }
 
 const toMaster = (p: Prisma.PlayerGetPayload<{ include: { club: true } }>): MasterPlayer => ({
@@ -66,19 +91,10 @@ export async function previewImport(eventId: string, fileName: string, rows: Imp
     where: needsNameSearch ? {} : { OR: [{ code: { in: codes } }, { idNumber: { in: ids } }] },
     include: { club: true },
   });
-  const entered = await prisma.tournamentEntry.findMany({ where: { eventId }, select: { playerId: true } });
-
-  const report = matchImport(
-    rows,
-    players.map(toMaster),
-    {
-      code: event.category.code,
-      name: event.category.name,
-      gender: event.category.gender,
-      maxAge: event.category.maxAge,
-    },
-    { eligibilityDate: event.tournament.startDate, alreadyEntered: new Set(entered.map((e) => e.playerId)) },
-  );
+  const report = matchImport(rows, players.map(toMaster), categoryRules(event.category), {
+    eligibilityDate: event.tournament.startDate,
+    alreadyEntered: await enteredPlayerIds(eventId),
+  });
 
   return prisma.playerImport.create({
     data: {
@@ -106,23 +122,28 @@ export async function applyImport(importId: string, acceptedReviewRows: number[]
   assertEntriesEditable(imp.event);
   const report = imp.report as unknown as ImportReport;
   const accepted = new Set(acceptedReviewRows);
-  const toEnter = report.results.filter(
-    (r) =>
-      r.player &&
-      (r.status === "OK" || (r.status === "REVIEW" && accepted.has(r.row.rowNumber))) &&
-      !r.flags.some((f) => f.code === "ALREADY_ENTERED"),
-  );
+  const enterable = (r: RowResult) =>
+    !!r.player &&
+    (r.status === "OK" || (r.status === "REVIEW" && accepted.has(r.row.rowNumber))) &&
+    !r.flags.some((f) => f.code === "ALREADY_ENTERED");
+  const doubles = report.category.doubles === true;
+  // Each new entry: [player, partner or null, seed from the file]
+  const toEnter: [string, string | null, number | undefined][] = doubles
+    ? pairsOf(report.results)
+        .filter((pair) => pair.every(enterable))
+        .map(([a, b]) => [a.player!.id, b.player!.id, a.row.seed ?? b.row.seed])
+    : report.results.filter(enterable).map((r) => [r.player!.id, null, r.row.seed]);
 
   return prisma.$transaction(async (tx) => {
     const usedSeeds = new Set(
       (await tx.tournamentEntry.findMany({ where: { eventId: imp.eventId, seed: { not: null } } })).map((e) => e.seed),
     );
     let created = 0;
-    for (const r of toEnter) {
-      const seed = r.row.seed && !usedSeeds.has(r.row.seed) ? r.row.seed : null;
+    for (const [playerId, partnerId, fileSeed] of toEnter) {
+      const seed = fileSeed && !usedSeeds.has(fileSeed) ? fileSeed : null;
       if (seed) usedSeeds.add(seed);
       const res = await tx.tournamentEntry.createMany({
-        data: [{ eventId: imp.eventId, playerId: r.player!.id, seed, source: "IMPORT" }],
+        data: [{ eventId: imp.eventId, playerId, partnerId, seed, source: "IMPORT" }],
         skipDuplicates: true,
       });
       created += res.count;
@@ -132,7 +153,7 @@ export async function applyImport(importId: string, acceptedReviewRows: number[]
       where: { id: importId },
       data: { status: "APPLIED", appliedAt: new Date(), appliedRows: created },
     });
-    return created;
+    return { created, doubles };
   });
 }
 
@@ -140,25 +161,39 @@ export async function discardImport(importId: string) {
   await prisma.playerImport.updateMany({ where: { id: importId, status: "PENDING" }, data: { status: "DISCARDED" } });
 }
 
-/** Add one player by BTA code, with the same eligibility checks as an import. */
-export async function addEntryByCode(eventId: string, code: string, seed: number | null) {
+/**
+ * Add one player (singles) or one pair (doubles) by BTA code, with the same
+ * checks as an import.
+ */
+export async function addEntryByCode(eventId: string, code: string, seed: number | null, partnerCode?: string) {
   const event = await loadEvent(eventId);
   assertEntriesEditable(event);
-  const player = await prisma.player.findUnique({ where: { code: code.trim().toUpperCase() }, include: { club: true } });
-  if (!player) throw new TournamentError(`No player with code ${code}`);
+  const rules = categoryRules(event.category);
+  const codes = [code, ...(rules.doubles ? [partnerCode ?? ""] : [])].map((c) => c.trim().toUpperCase());
+  if (rules.doubles && !codes[1]) throw new TournamentError("Doubles needs the partner's BTA code too");
+  if (codes[0] === codes[1]) throw new TournamentError("A player can't partner themselves");
+  const players = await prisma.player.findMany({ where: { code: { in: codes } }, include: { club: true } });
+  for (const c of codes) if (!players.some((p) => p.code === c)) throw new TournamentError(`No player with code ${c}`);
   const report = matchImport(
-    [{ rowNumber: 1, code: player.code, parseIssues: [], raw: {} }],
-    [toMaster(player)],
-    { code: event.category.code, name: event.category.name, gender: event.category.gender, maxAge: event.category.maxAge },
-    { eligibilityDate: event.tournament.startDate },
+    codes.map((c, i) => ({ rowNumber: i + 1, code: c, pair: "1", parseIssues: [], raw: {} })),
+    players.map(toMaster),
+    rules,
+    { eligibilityDate: event.tournament.startDate, alreadyEntered: await enteredPlayerIds(eventId) },
   );
-  const blocking = report.results[0].flags.filter((f) => f.severity === "ERROR");
-  if (blocking.length) throw new TournamentError(blocking.map((f) => f.message).join(". "));
+  const blocking = report.results.flatMap((r) =>
+    r.flags
+      .filter((f) => (f.severity === "ERROR" && f.code !== "PARTNER_BLOCKED") || f.code === "ALREADY_ENTERED")
+      .map((f) => (rules.doubles ? `${r.player?.code ?? r.row.code}: ${f.message}` : f.message)),
+  );
+  if (blocking.length) throw new TournamentError(blocking.join(". "));
+  const [player, partner] = codes.map((c) => players.find((p) => p.code === c)!);
   await prisma.$transaction(async (tx) => {
-    await tx.tournamentEntry.create({ data: { eventId, playerId: player.id, seed, source: "MANUAL" } });
+    await tx.tournamentEntry.create({
+      data: { eventId, playerId: player.id, partnerId: partner?.id ?? null, seed, source: "MANUAL" },
+    });
     await clearDraw(tx, eventId);
   });
-  return player;
+  return [player, partner].filter(Boolean).map((p) => `${p!.code} ${p!.firstName} ${p!.lastName}`).join(" and ");
 }
 
 export async function removeEntry(entryId: string) {
@@ -198,7 +233,7 @@ export async function generateDraw(eventId: string, settings: DrawSettings, rand
   if (event.drawLocked) throw new TournamentError("The draw is locked because play has started");
   const entries = await prisma.tournamentEntry.findMany({
     where: { eventId },
-    include: { player: true },
+    include: { player: true, partner: true },
     orderBy: [{ seed: "asc" }, { createdAt: "asc" }],
   });
   if (entries.length < 2) throw new TournamentError("At least 2 entries are needed to make a draw");
@@ -207,10 +242,12 @@ export async function generateDraw(eventId: string, settings: DrawSettings, rand
     if (s !== i + 1) throw new TournamentError(`Seeds must run from 1 to ${seeds.length} without gaps`);
   });
 
+  // Entrants are entries (a player, or a pair in doubles); the ranking
+  // engine maps an entry back to its player(s).
   const entrants: Entrant[] = entries.map((e) => ({
-    id: e.playerId,
+    id: e.id,
     seed: e.seed ?? undefined,
-    name: `${e.player.firstName} ${e.player.lastName}`,
+    name: entryName(e),
   }));
 
   let draw: Draw;
@@ -254,4 +291,9 @@ export async function setDrawLocked(eventId: string, locked: boolean) {
   const event = await loadEvent(eventId);
   if (locked && !event.draw) throw new TournamentError("Make the draw before locking it");
   await prisma.tournamentEvent.update({ where: { id: eventId }, data: { drawLocked: locked } });
+}
+
+export function entryName(e: { player: { firstName: string; lastName: string }; partner?: { firstName: string; lastName: string } | null }) {
+  const n = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`;
+  return e.partner ? `${n(e.player)} / ${n(e.partner)}` : n(e.player);
 }

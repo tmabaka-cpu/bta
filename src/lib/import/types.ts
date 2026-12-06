@@ -34,6 +34,8 @@ export interface CategoryRules {
   maxAge?: number | null;
   /** e.g. 35 for veterans "35+". */
   minAge?: number | null;
+  /** Doubles: each row needs a pair value and pairs are checked together. */
+  doubles?: boolean;
 }
 
 /** One row of the uploaded file after header mapping and cleaning. */
@@ -50,6 +52,8 @@ export interface ImportRow {
   gender?: Gender;
   club?: string;
   seed?: number;
+  /** Doubles: rows with the same pair value are partners. */
+  pair?: string;
   /** Problems found while reading the row itself (bad date, unknown gender...). */
   parseIssues: Flag[];
   /** The raw cells, for display. */
@@ -76,7 +80,12 @@ export type FlagCode =
   | "ALREADY_ENTERED"
   | "WRONG_GENDER_FOR_CATEGORY"
   | "OVER_AGE_FOR_CATEGORY"
-  | "UNDER_AGE_FOR_CATEGORY";
+  | "UNDER_AGE_FOR_CATEGORY"
+  | "PAIR_MISSING"
+  | "PAIR_INCOMPLETE"
+  | "PAIR_TOO_LARGE"
+  | "PARTNER_BLOCKED"
+  | "PAIR_SEED_CONFLICT";
 
 /**
  * ERROR: the row cannot be entered until someone fixes it.

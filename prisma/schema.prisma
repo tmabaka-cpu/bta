@@ -104,7 +104,8 @@ model Player {
   updatedBy   User?    @relation("PlayerUpdatedBy", fields: [updatedById], references: [id])
 
   rankingPoints RankingPointEntry[]
-  entries       TournamentEntry[]
+  entries       TournamentEntry[] @relation("EntryPlayer")
+  partnerOf     TournamentEntry[] @relation("EntryPartner")
 
   @@unique([idType, idNumber])
   @@index([lastName, firstName])
@@ -124,6 +125,7 @@ enum TournamentGrade {
   A // highest grade, most points
   B
   C
+  D // non-ranking: recorded in history, carries no ranking points
 }
 
 model Tournament {
@@ -192,13 +194,17 @@ model TournamentEntry {
   eventId   String
   event     TournamentEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
   playerId  String
-  player    Player          @relation(fields: [playerId], references: [id])
+  player    Player          @relation("EntryPlayer", fields: [playerId], references: [id])
+  // Doubles: the second player of the pair. Null for singles.
+  partnerId String?
+  partner   Player?         @relation("EntryPartner", fields: [partnerId], references: [id])
   seed      Int?
   source    EntrySource     @default(MANUAL)
   createdAt DateTime        @default(now())
 
   @@unique([eventId, playerId])
   @@unique([eventId, seed])
+  @@unique([eventId, partnerId])
 }
 
 enum ImportStatus {
@@ -226,16 +232,55 @@ model PlayerImport {
   appliedRows  Int?
 }
 
-// Ranking categories, e.g. "MS" (men's singles), "WS", "BS14" (boys U14).
+enum EventType {
+  SINGLES
+  DOUBLES
+}
+
+enum AgeGroupKind {
+  JUNIOR // U10, U12, U14, U16, U18 (Boys / Girls)
+  OPEN // Men's / Women's; juniors and veterans may also enter
+  VETERANS // bands defined by the Technical Manager (VeteransBand)
+}
+
+// One ranking list per category, e.g. "BS14" (Boys U14 Singles),
+// "GD12" (Girls U12 Doubles), "MS" (Men's Open Singles).
+// Eligibility: competition age (age on the player's birthday in the
+// current calendar year) must be within [minAge, maxAge]; null = no bound.
+// Juniors have only maxAge, Open has neither, Veterans get theirs from
+// their band.
 model RankingCategory {
-  code   String  @id
-  name   String
-  gender Gender?
-  maxAge Int? // null = open
-  active Boolean @default(true)
+  code         String       @id
+  name         String
+  eventType    EventType
+  ageGroupKind AgeGroupKind
+  gender       Gender?
+  minAge       Int?
+  maxAge       Int?
+  active       Boolean      @default(true)
+
+  veteransBandId String?
+  veteransBand   VeteransBand? @relation(fields: [veteransBandId], references: [id])
 
   pointEntries RankingPointEntry[]
   events       TournamentEvent[]
+}
+
+// Veterans age bands, managed by the Technical Manager: any number of bands
+// (e.g. 35+, 45+, 55+, or 35-44), each with Singles and Doubles categories
+// for the genders it covers. Editing a band updates its categories.
+model VeteransBand {
+  id           String   @id @default(cuid())
+  name         String   @unique // e.g. "35+"
+  minAge       Int
+  maxAge       Int?
+  includeMen   Boolean  @default(true)
+  includeWomen Boolean  @default(true)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  categories RankingCategory[]
 }
 
 // How far a player got in a draw.
