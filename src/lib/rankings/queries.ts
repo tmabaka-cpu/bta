@@ -18,13 +18,16 @@ export async function getCategoryRanking(
       tournamentId: true,
       tournamentEndDate: true,
       points: true,
-      player: { select: { dateOfBirth: true, gender: true } },
+      player: {
+        select: { dateOfBirth: true, gender: true, wheelchair: true, wheelchairDivision: true, wheelchairStatus: true },
+      },
     },
   });
   const year = asOf.getUTCFullYear();
   return computeRanking(
     entries.map(({ player, ...e }) => ({
       ...e,
+      // Not eligible this year (outgrown age group, or wheelchair status removed).
       agedOut: !isEligibleForCategory(player, category, year),
     })),
     asOf,

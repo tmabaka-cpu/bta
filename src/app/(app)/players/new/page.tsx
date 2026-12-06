@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/session";
+import { can } from "@/lib/roles";
 import { PlayerForm } from "../PlayerForm";
 import { createPlayerAction } from "../actions";
 
 export default async function NewPlayerPage() {
-  await requirePermission("players:create");
+  const user = await requirePermission("players:create");
   const clubs = await prisma.club.findMany({ orderBy: { name: "asc" }, select: { name: true } });
   return (
     <div className="max-w-5xl">
@@ -14,6 +15,7 @@ export default async function NewPlayerPage() {
         action={createPlayerAction}
         initial={{ nationality: "Botswana", idType: "OMANG" }}
         clubs={clubs.map((c) => c.name)}
+        canConfirmWheelchair={can(user.role, "players:changeStatus")}
         submitLabel="Register player"
         cancelHref="/players"
       />

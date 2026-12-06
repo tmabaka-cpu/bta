@@ -93,6 +93,14 @@ model Player {
   clubId String?
   club   Club?   @relation(fields: [clubId], references: [id])
 
+  // Wheelchair tennis: a player with a wheelchair classification may enter
+  // wheelchair events. Division OPEN = Men's / Women's by gender; QUAD.
+  wheelchair         Boolean             @default(false)
+  wheelchairDivision WheelchairDivision?
+  // Classification must be confirmed by the Technical Manager before the
+  // player can enter wheelchair events.
+  wheelchairStatus   WheelchairStatus?
+
   status PlayerStatus @default(ACTIVE)
   notes  String?
 
@@ -103,12 +111,49 @@ model Player {
   updatedById String?
   updatedBy   User?    @relation("PlayerUpdatedBy", fields: [updatedById], references: [id])
 
-  rankingPoints RankingPointEntry[]
-  entries       TournamentEntry[] @relation("EntryPlayer")
-  partnerOf     TournamentEntry[] @relation("EntryPartner")
+  rankingPoints    RankingPointEntry[]
+  externalRankings ExternalRanking[]
+  entries          TournamentEntry[] @relation("EntryPlayer")
+  partnerOf        TournamentEntry[] @relation("EntryPartner")
 
   @@unique([idType, idNumber])
   @@index([lastName, firstName])
+}
+
+enum WheelchairDivision {
+  OPEN // Men's / Women's wheelchair, by gender
+  QUAD // mixed-gender Quad division
+}
+
+enum WheelchairStatus {
+  PENDING
+  CONFIRMED
+}
+
+// Rankings held outside BTA, recorded on the player's master file.
+enum ExternalRankingSystem {
+  CAT // Confederation of African Tennis (now Tennis Africa); per age group
+  WORLD_TENNIS_JUNIOR // ITF World Tennis Tour Juniors
+  ATP // men
+  WTA // women
+  ITF_WHEELCHAIR // UNIQLO / ITF wheelchair rankings
+}
+
+model ExternalRanking {
+  id       String                @id @default(cuid())
+  playerId String
+  player   Player                @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  system   ExternalRankingSystem
+  // CAT only: "U12", "U14", "U16" or "U18"; empty for the other systems.
+  ageGroup  String    @default("")
+  eventType EventType @default(SINGLES)
+  rank      Int
+  points    Int?
+  asOf      DateTime  @db.Date // date of the published ranking list
+  updatedAt DateTime  @updatedAt
+  updatedById String?
+
+  @@unique([playerId, system, ageGroup, eventType])
 }
 
 // Atomic counters, e.g. name = "player_code".
@@ -257,6 +302,8 @@ model RankingCategory {
   gender       Gender?
   minAge       Int?
   maxAge       Int?
+  // Set for wheelchair categories; only wheelchair players may enter them.
+  wheelchairDivision WheelchairDivision?
   active       Boolean      @default(true)
 
   veteransBandId String?

@@ -55,6 +55,12 @@ Defined in `src/lib/roles.ts`.
   One player per document (unique). Omang must be 9 digits.
 - Phone, alternative phone, email, emergency contact / guardian.
 - Current village/town and district (list of Botswana districts), club.
+- Wheelchair tennis: wheelchair player flag, division (Men's/Women's or
+  Quad) and classification status (pending, or confirmed by the Technical
+  Manager or Admin).
+- Other rankings: CAT (Tennis Africa) by age group (U12-U18, several allowed),
+  World Tennis Junior (ITF), ATP (men), WTA (women), ITF Wheelchair; each with
+  rank, optional points, list date, singles or doubles.
 - Status: active, inactive, suspended. Created/updated by and when.
 - Possible duplicates (same names and date of birth) are flagged before saving.
 
@@ -72,6 +78,10 @@ Defined in `src/lib/roles.ts`.
   the genders it covers. Each band gets Singles and Doubles rankings.
 - On 1 January, points in a group the player has outgrown stop counting
   (they stay in the player's history, marked "aged out").
+- **Wheelchair** rankings (draft): Men's / Women's Wheelchair, Quad (mixed
+  gender) and Boys / Girls U18 Wheelchair, Singles and Doubles (`WCMS`,
+  `WCQD`, `WCBS18`, ...). Only players with a confirmed wheelchair
+  classification may enter; Quad players may also enter Men's / Women's.
 - Tournament grades: **A**, **B**, **C** carry points; **D** is non-ranking
   (recorded in history, 0 points).
 - Current ranking per category = best 6 results in the last 52 weeks; ties go
@@ -116,6 +126,10 @@ Defined in `src/lib/roles.ts`.
   import, put one player per row and give partners the same value in the
   Pair column; both partners are checked, and a pair is entered only if both
   rows are ready (or ticked). Draws treat each pair as one entrant.
+- **Wheelchair events** (categories with a wheelchair division): only
+  players with a confirmed wheelchair classification can enter; Quad events
+  need a Quad player, and Quad players may also enter Men's/Women's
+  wheelchair events (rule in `src/lib/age-groups.ts`).
 - **Grade D** tournaments (no ranking points) are created and drawn the same way.
 - **Draws** (`src/lib/draws`, pure functions with tests):
   - *Knockout*: bracket rounded up to a power of two; seed 1 at the top,

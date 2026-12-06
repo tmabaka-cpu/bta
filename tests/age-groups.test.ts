@@ -51,7 +51,7 @@ describe("eligibility", () => {
 describe("standard categories", () => {
   it("has singles and doubles for every junior group and Open", () => {
     const codes = standardCategories().map((c) => c.code);
-    expect(codes).toHaveLength(24);
+    expect(codes.filter((c) => !c.startsWith("WC"))).toHaveLength(24);
     expect(codes).toEqual(expect.arrayContaining(["BS10", "GD18", "MS", "WD"]));
     expect(cat("GD12").name).toBe("Girls U12 Doubles");
     expect(cat("WS").name).toBe("Women's Open Singles");

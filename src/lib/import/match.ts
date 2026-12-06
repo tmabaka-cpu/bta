@@ -1,4 +1,4 @@
-import { competitionAge, effectiveAgeGroupLabel } from "@/lib/age-groups";
+import { competitionAge, effectiveAgeGroupLabel, isEligibleForCategory, wheelchairEligible } from "@/lib/age-groups";
 import { normalizeId } from "./normalize";
 import type {
   CategoryRules,
@@ -271,6 +271,17 @@ export function matchImport(
     } else if (player.status === "INACTIVE") {
       flags.push({ code: "PLAYER_INACTIVE", severity: "WARNING", message: `${player.code} is marked inactive` });
     }
+    if (category.wheelchairDivision && !wheelchairEligible(player, category.wheelchairDivision)) {
+      flags.push({
+        code: "NOT_WHEELCHAIR_ELIGIBLE",
+        severity: "ERROR",
+        message: !player.wheelchair
+          ? `${category.name} is a wheelchair event and ${player.code} is not a wheelchair player`
+          : player.wheelchairStatus !== "CONFIRMED"
+            ? `${player.code}'s wheelchair classification has not been confirmed yet`
+            : `${category.name} is for Quad players and ${player.code} is classified in the Open division`,
+      });
+    }
     if (category.gender && player.gender !== category.gender) {
       flags.push({
         code: "WRONG_GENDER_FOR_CATEGORY",
@@ -296,6 +307,21 @@ export function matchImport(
         systemValue: fmt(player.dateOfBirth),
         message: `Turns ${age} in ${year}, under the ${category.name} minimum age of ${category.minAge}`,
       });
+    }
+    // Safety net: the shared rule in age-groups.ts must agree with the flags above.
+    const shared = isEligibleForCategory(
+      player,
+      {
+        ageGroupKind: "OPEN",
+        gender: category.gender ?? null,
+        minAge: category.minAge ?? null,
+        maxAge: category.maxAge ?? null,
+        wheelchairDivision: category.wheelchairDivision ?? null,
+      },
+      year,
+    );
+    if (!shared && !flags.some((f) => f.severity === "ERROR")) {
+      flags.push({ code: "NOT_WHEELCHAIR_ELIGIBLE", severity: "ERROR", message: `${player.code} is not eligible for ${category.name}` });
     }
     if (options.alreadyEntered?.has(player.id)) {
       flags.push({

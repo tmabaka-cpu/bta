@@ -130,6 +130,27 @@ describe("matchImport", () => {
   });
 });
 
+describe("wheelchair events", () => {
+  const wc = (over: Partial<MasterPlayer>): MasterPlayer[] =>
+    masters.map((p) => (p.code === "BTA00001" ? { ...p, ...over } : p));
+  const menWc: CategoryRules = { code: "WCMS", name: "Men's Wheelchair Singles", gender: "MALE", wheelchairDivision: "OPEN" };
+  const quad: CategoryRules = { code: "WCQS", name: "Quad Singles", wheelchairDivision: "QUAD" };
+  const check = (players: MasterPlayer[], cat: CategoryRules) =>
+    matchImport(normalizeRows([{ Code: "BTA00001" }]), players, cat, opts).results[0].flags.map((f) => f.code);
+
+  it("needs a confirmed wheelchair classification", () => {
+    expect(check(masters, menWc)).toEqual(["NOT_WHEELCHAIR_ELIGIBLE"]);
+    expect(check(wc({ wheelchair: true, wheelchairDivision: "OPEN", wheelchairStatus: "PENDING" }), menWc)).toEqual(["NOT_WHEELCHAIR_ELIGIBLE"]);
+    expect(check(wc({ wheelchair: true, wheelchairDivision: "OPEN", wheelchairStatus: "CONFIRMED" }), menWc)).toEqual([]);
+  });
+
+  it("keeps Quad events for Quad players, who may also play Open wheelchair", () => {
+    expect(check(wc({ wheelchair: true, wheelchairDivision: "OPEN", wheelchairStatus: "CONFIRMED" }), quad)).toEqual(["NOT_WHEELCHAIR_ELIGIBLE"]);
+    expect(check(wc({ wheelchair: true, wheelchairDivision: "QUAD", wheelchairStatus: "CONFIRMED" }), quad)).toEqual([]);
+    expect(check(wc({ wheelchair: true, wheelchairDivision: "QUAD", wheelchairStatus: "CONFIRMED" }), menWc)).toEqual([]);
+  });
+});
+
 describe("doubles pairs", () => {
   const boysU14D: CategoryRules = { code: "BD14", name: "Boys U14 Doubles", gender: "MALE", maxAge: 14, doubles: true };
 

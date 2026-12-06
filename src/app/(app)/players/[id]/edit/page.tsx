@@ -1,11 +1,12 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/session";
+import { can } from "@/lib/roles";
 import { PlayerForm } from "../../PlayerForm";
 import { updatePlayerAction } from "../../actions";
 
 export default async function EditPlayerPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePermission("players:edit");
+  const user = await requirePermission("players:edit");
   const { id } = await params;
   const p = await prisma.player.findUnique({ where: { id }, include: { club: true } });
   if (!p) notFound();
@@ -30,6 +31,9 @@ export default async function EditPlayerPage({ params }: { params: Promise<{ id:
     district: p.district ?? "",
     clubName: p.club?.name ?? "",
     notes: p.notes ?? "",
+    wheelchair: String(p.wheelchair),
+    wheelchairDivision: p.wheelchairDivision ?? "",
+    wheelchairStatus: p.wheelchairStatus ?? "",
   };
 
   return (
@@ -42,6 +46,7 @@ export default async function EditPlayerPage({ params }: { params: Promise<{ id:
         action={updatePlayerAction.bind(null, p.id)}
         initial={initial}
         clubs={clubs.map((c) => c.name)}
+        canConfirmWheelchair={can(user.role, "players:changeStatus")}
         submitLabel="Save changes"
         cancelHref={`/players/${p.id}`}
       />

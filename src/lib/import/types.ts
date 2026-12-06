@@ -23,6 +23,9 @@ export interface MasterPlayer {
   idNumber: string;
   clubName?: string | null;
   status: PlayerStatus;
+  wheelchair?: boolean;
+  wheelchairDivision?: "OPEN" | "QUAD" | null;
+  wheelchairStatus?: "PENDING" | "CONFIRMED" | null;
 }
 
 /** Category eligibility, mirrors RankingCategory. */
@@ -34,6 +37,8 @@ export interface CategoryRules {
   maxAge?: number | null;
   /** e.g. 35 for veterans "35+". */
   minAge?: number | null;
+  /** Wheelchair events: OPEN (Men's/Women's/Junior) or QUAD. Null = standing. */
+  wheelchairDivision?: "OPEN" | "QUAD" | null;
   /** Doubles: each row needs a pair value and pairs are checked together. */
   doubles?: boolean;
 }
@@ -81,6 +86,7 @@ export type FlagCode =
   | "WRONG_GENDER_FOR_CATEGORY"
   | "OVER_AGE_FOR_CATEGORY"
   | "UNDER_AGE_FOR_CATEGORY"
+  | "NOT_WHEELCHAIR_ELIGIBLE"
   | "PAIR_MISSING"
   | "PAIR_INCOMPLETE"
   | "PAIR_TOO_LARGE"

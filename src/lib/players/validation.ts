@@ -42,8 +42,28 @@ export const playerSchema = z
     ),
     clubName: optional,
     notes: optional,
+    wheelchair: z
+      .string()
+      .optional()
+      .transform((v) => v === "on" || v === "true"),
+    wheelchairDivision: z
+      .enum(["OPEN", "QUAD", ""])
+      .optional()
+      .transform((v) => (v ? v : null)),
+    wheelchairStatus: z
+      .enum(["PENDING", "CONFIRMED", ""])
+      .optional()
+      .transform((v) => (v ? v : null)),
   })
+  .transform((p) =>
+    p.wheelchair
+      ? { ...p, wheelchairStatus: p.wheelchairStatus ?? ("PENDING" as const) }
+      : { ...p, wheelchairDivision: null, wheelchairStatus: null },
+  )
   .superRefine((p, ctx) => {
+    if (p.wheelchair && !p.wheelchairDivision) {
+      ctx.addIssue({ code: "custom", path: ["wheelchairDivision"], message: "Choose the wheelchair division" });
+    }
     // ASSUMPTION: Omang numbers are 9 digits. Confirm with BTA before
     // adding stricter checks (e.g. the gender digit).
     if (p.idType === "OMANG" && !/^\d{9}$/.test(p.idNumber)) {

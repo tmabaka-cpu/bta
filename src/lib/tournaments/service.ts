@@ -52,6 +52,7 @@ export const categoryRules = (c: CategoryRow): CategoryRules => ({
   minAge: c.minAge,
   maxAge: c.maxAge,
   doubles: c.eventType === "DOUBLES",
+  wheelchairDivision: c.wheelchairDivision,
 });
 
 /** Ids of every player already in an event, as player or doubles partner. */
@@ -72,6 +73,9 @@ const toMaster = (p: Prisma.PlayerGetPayload<{ include: { club: true } }>): Mast
   idNumber: p.idNumber,
   clubName: p.club?.name ?? null,
   status: p.status,
+  wheelchair: p.wheelchair,
+  wheelchairDivision: p.wheelchairDivision,
+  wheelchairStatus: p.wheelchairStatus,
 });
 
 /**

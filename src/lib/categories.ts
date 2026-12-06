@@ -1,4 +1,4 @@
-import type { AgeGroupKind, EventType, Gender } from "@prisma/client";
+import type { AgeGroupKind, EventType, Gender, WheelchairDivision } from "@prisma/client";
 import { JUNIOR_AGE_LIMITS, genderWord } from "./age-groups";
 
 export type CategoryDef = {
@@ -6,9 +6,10 @@ export type CategoryDef = {
   name: string;
   eventType: EventType;
   ageGroupKind: AgeGroupKind;
-  gender: Gender;
+  gender: Gender | null;
   minAge: number | null;
   maxAge: number | null;
+  wheelchairDivision: WheelchairDivision | null;
 };
 
 export const EVENT_WORD = { SINGLES: "Singles", DOUBLES: "Doubles" } as const;
@@ -35,6 +36,7 @@ export function standardCategories(): CategoryDef[] {
           gender,
           minAge: null,
           maxAge,
+          wheelchairDivision: null,
         });
       }
       out.push({
@@ -45,8 +47,55 @@ export function standardCategories(): CategoryDef[] {
         gender,
         minAge: null,
         maxAge: null,
+        wheelchairDivision: null,
       });
     }
+  }
+  return out.concat(wheelchairCategories());
+}
+
+/**
+ * Wheelchair ranking categories (draft, to confirm): Men's and Women's
+ * Wheelchair, Quad (mixed gender) and Junior Wheelchair U18 (Boys / Girls),
+ * each in Singles and Doubles. Codes start with "WC".
+ */
+export function wheelchairCategories(): CategoryDef[] {
+  const out: CategoryDef[] = [];
+  for (const eventType of EVENTS) {
+    const ev = EVENT_LETTER[eventType];
+    const word = EVENT_WORD[eventType];
+    for (const gender of ["MALE", "FEMALE"] as Gender[]) {
+      out.push({
+        code: `WC${gender === "MALE" ? "M" : "W"}${ev}`,
+        name: `${genderWord("OPEN", gender)} Wheelchair ${word}`,
+        eventType,
+        ageGroupKind: "OPEN",
+        gender,
+        minAge: null,
+        maxAge: null,
+        wheelchairDivision: "OPEN",
+      });
+      out.push({
+        code: `WC${gender === "MALE" ? "B" : "G"}${ev}18`,
+        name: `${genderWord("JUNIOR", gender)} U18 Wheelchair ${word}`,
+        eventType,
+        ageGroupKind: "JUNIOR",
+        gender,
+        minAge: null,
+        maxAge: 18,
+        wheelchairDivision: "OPEN",
+      });
+    }
+    out.push({
+      code: `WCQ${ev}`,
+      name: `Quad Wheelchair ${word}`,
+      eventType,
+      ageGroupKind: "OPEN",
+      gender: null,
+      minAge: null,
+      maxAge: null,
+      wheelchairDivision: "QUAD",
+    });
   }
   return out;
 }
@@ -78,6 +127,7 @@ export function veteransCategoriesFor(band: BandLike, codeKey: string) {
         gender,
         minAge: band.minAge,
         maxAge: band.maxAge,
+        wheelchairDivision: null,
         active: band.active && included,
         veteransBandId: band.id,
       });
