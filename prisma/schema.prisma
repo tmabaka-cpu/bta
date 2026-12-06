@@ -1,0 +1,197 @@
+// Botswana Tennis Association: tournament and ranking system
+// Data model for phase 1 (pilot).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Staff users and roles ----------
+
+enum Role {
+  ADMIN
+  TECHNICAL_MANAGER // BTA Technical Manager (overseer)
+  TOURNAMENT_MANAGER
+  REFEREE
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  playersCreated Player[] @relation("PlayerCreatedBy")
+  playersUpdated Player[] @relation("PlayerUpdatedBy")
+}
+
+// ---------- Player master file ----------
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum IdDocumentType {
+  OMANG // Botswana national identity card
+  PASSPORT
+  BIRTH_CERTIFICATE // for juniors without Omang
+  OTHER
+}
+
+enum PlayerStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model Club {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  town      String?
+  district  String?
+  createdAt DateTime @default(now())
+
+  players Player[]
+}
+
+model Player {
+  id   String @id @default(cuid())
+  // Unique BTA player code, e.g. BTA00042. Assigned by the system, never edited.
+  code String @unique
+
+  firstName  String
+  middleName String?
+  lastName   String
+  gender     Gender
+  dateOfBirth DateTime @db.Date
+  placeOfBirth String?
+  nationality  String  @default("Botswana")
+
+  idType   IdDocumentType
+  idNumber String
+
+  phone            String?
+  altPhone         String?
+  email            String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+
+  village  String? // current village / town
+  district String? // current district
+
+  clubId String?
+  club   Club?   @relation(fields: [clubId], references: [id])
+
+  status PlayerStatus @default(ACTIVE)
+  notes  String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  createdBy   User?    @relation("PlayerCreatedBy", fields: [createdById], references: [id])
+  updatedById String?
+  updatedBy   User?    @relation("PlayerUpdatedBy", fields: [updatedById], references: [id])
+
+  rankingPoints RankingPointEntry[]
+
+  @@unique([idType, idNumber])
+  @@index([lastName, firstName])
+}
+
+// Atomic counters, e.g. name = "player_code".
+model Counter {
+  name  String @id
+  value Int    @default(0)
+}
+
+// ---------- Tournaments and ranking points ----------
+// Minimal tournament record so player history and rankings work.
+// Draws, entries and match results are built on top of this separately.
+
+enum TournamentGrade {
+  A // highest grade, most points
+  B
+  C
+}
+
+model Tournament {
+  id        String          @id @default(cuid())
+  name      String
+  grade     TournamentGrade
+  startDate DateTime        @db.Date
+  endDate   DateTime        @db.Date
+  venue     String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  rankingPoints RankingPointEntry[]
+}
+
+// Ranking categories, e.g. "MS" (men's singles), "WS", "BS14" (boys U14).
+model RankingCategory {
+  code   String  @id
+  name   String
+  gender Gender?
+  maxAge Int? // null = open
+  active Boolean @default(true)
+
+  pointEntries RankingPointEntry[]
+}
+
+// How far a player got in a draw.
+enum FinishRound {
+  WINNER
+  RUNNER_UP
+  SEMI_FINAL
+  QUARTER_FINAL
+  ROUND_OF_16
+  ROUND_OF_32
+  ROUND_OF_64
+}
+// Round-robin positions map onto these stages (1st WINNER, 2nd RUNNER_UP,
+// 3-4 SEMI_FINAL, 5-8 QUARTER_FINAL); a mixed-format group exit gets the
+// stage before the first knockout round.
+
+// Points table: points for each grade and finishing round. Versioned: a
+// tournament uses the rules in force (latest effectiveFrom) at its start date.
+model PointsRule {
+  id            String          @id @default(cuid())
+  effectiveFrom DateTime        @db.Date
+  grade         TournamentGrade
+  finish        FinishRound
+  points        Int
+
+  @@unique([effectiveFrom, grade, finish])
+}
+
+// One row per player per tournament category, created only for approved
+// results: the player's history and the source of their ranking.
+model RankingPointEntry {
+  id           String          @id @default(cuid())
+  playerId     String
+  player       Player          @relation(fields: [playerId], references: [id])
+  tournamentId String
+  tournament   Tournament      @relation(fields: [tournamentId], references: [id])
+  categoryCode String
+  category     RankingCategory @relation(fields: [categoryCode], references: [code])
+  finish       FinishRound
+  // Copied from the tournament so the 52-week window is easy to query.
+  tournamentEndDate DateTime @db.Date
+  basePoints   Int
+  bonusPoints  Int             @default(0) // e.g. mixed-format group wins
+  multiplier   Float           @default(1) // e.g. 0.75 small-draw reduction
+  points       Int             // round((basePoints + bonusPoints) * multiplier)
+  awardedAt    DateTime        @default(now())
+
+  @@unique([playerId, tournamentId, categoryCode])
+  @@index([categoryCode, tournamentEndDate])
+}
