@@ -47,3 +47,16 @@ describe("rankings", () => {
     expect(computeRanking([e("a", "1", "2027-01-01", 100)], asOf)).toEqual([]);
   });
 });
+
+describe("ranking exclusions", () => {
+  it("never counts zero-point (grade D) or aged-out entries", () => {
+    const entries: PointEntry[] = [
+      e("a", "d", "2026-06-01", 0),
+      { ...e("b", "1", "2026-06-01", 100), agedOut: true },
+      e("c", "1", "2026-06-01", 50),
+    ];
+    expect(computeRanking(entries, asOf).map((r) => r.playerId)).toEqual(["c"]);
+    const [flag] = flagPlayerEntries([{ ...e("b", "1", "2026-06-01", 100), agedOut: true }], asOf);
+    expect(flag).toMatchObject({ counted: false, agedOut: true });
+  });
+});

@@ -6,7 +6,16 @@ import { can } from "@/lib/roles";
 import { ageOn, FINISH_LABELS, ID_TYPE_LABELS } from "@/lib/botswana";
 import { flagPlayerEntries } from "@/lib/rankings/compute";
 import { getCategoryRanking } from "@/lib/rankings/queries";
+import { competitionAge, effectiveAgeGroupLabel, isEligibleForCategory } from "@/lib/age-groups";
 import { setStatusAction } from "../actions";
+
+function countsReason(e: { counted: boolean; expired: boolean; agedOut: boolean; points: number }) {
+  if (e.counted) return "Yes";
+  if (e.points === 0) return "No, non-ranking event";
+  if (e.agedOut) return "No, aged out of this group";
+  if (e.expired) return "No, older than 52 weeks";
+  return "No, outside best 6";
+}
 
 const fmt = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -27,16 +36,29 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   });
   if (!p) notFound();
 
+  const year = new Date().getUTCFullYear();
+  const compAge = competitionAge(p.dateOfBirth, year);
+  // Singles categories this player may enter this year (doubles mirror them).
+  const eligible = (
+    await prisma.rankingCategory.findMany({ where: { active: true, eventType: "SINGLES" } })
+  )
+    .filter((c) => isEligibleForCategory(p, c, year))
+    .sort((a, b) => (a.minAge ?? 0) - (b.minAge ?? 0) || (a.maxAge ?? 999) - (b.maxAge ?? 999))
+    .map((c) => c.name.replace(/ Singles$/, ""));
+
   // Group history by category, flag what counts, and look up current rank.
-  const categories = [...new Set(p.rankingPoints.map((e) => e.categoryCode))];
+  const categories = [...new Set(p.rankingPoints.map((e) => e.categoryCode))].sort();
   const standings = await Promise.all(
     categories.map(async (code) => {
-      const entries = flagPlayerEntries(p.rankingPoints.filter((e) => e.categoryCode === code));
+      const raw = p.rankingPoints.filter((e) => e.categoryCode === code);
+      const agedOut = !isEligibleForCategory(p, raw[0].category, year);
+      const entries = flagPlayerEntries(raw.map((e) => ({ ...e, agedOut })));
       const table = await getCategoryRanking(code);
       const row = table.find((r) => r.playerId === p.id);
       return {
         code,
-        name: entries[0].category.name,
+        name: raw[0].category.name,
+        eventType: raw[0].category.eventType,
         entries,
         rank: row?.rank,
         of: table.length,
@@ -48,6 +70,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const info: [string, React.ReactNode][] = [
     ["Gender", p.gender === "MALE" ? "Male" : "Female"],
     ["Date of birth", `${fmt(p.dateOfBirth)} (age ${ageOn(p.dateOfBirth)})`],
+    [`Age group ${year}`, `${effectiveAgeGroupLabel(compAge)} (turns ${compAge} this year)`],
+    [`Can enter in ${year}`, eligible.join(", ")],
     ["Place of birth", p.placeOfBirth],
     ["Nationality", p.nationality],
     ["ID document", `${ID_TYPE_LABELS[p.idType]}: ${p.idNumber}`],
@@ -93,17 +117,29 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         {standings.length === 0 ? (
           <p className="muted">No ranking points yet.</p>
         ) : (
-          <div className="flex flex-wrap gap-4">
-            {standings.map((s) => (
-              <div key={s.code} className="stat">
-                <div className="muted">{s.name}</div>
-                <div className="text-2xl font-semibold">{s.rank ? `#${s.rank}` : "Unranked"}</div>
-                <div className="muted">
-                  {s.total} pts{s.rank ? ` · of ${s.of}` : ""}
-                </div>
+          (["SINGLES", "DOUBLES"] as const).map((ev) => {
+            const list = standings.filter((s) => s.eventType === ev);
+            return (
+              <div key={ev} className="mb-4">
+                <h3>{ev === "SINGLES" ? "Singles" : "Doubles"}</h3>
+                {list.length === 0 ? (
+                  <p className="muted">No {ev.toLowerCase()} ranking points.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-4">
+                    {list.map((s) => (
+                      <div key={s.code} className="stat">
+                        <div className="muted">{s.name}</div>
+                        <div className="text-2xl font-semibold">{s.rank ? `#${s.rank}` : "Unranked"}</div>
+                        <div className="muted">
+                          {s.total} pts{s.rank ? ` · of ${s.of}` : ""}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
+            );
+          })
         )}
       </section>
 
@@ -148,11 +184,11 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
                   {s.entries.map((e) => (
                     <tr key={e.id}>
                       <td>{e.tournament.name}</td>
-                      <td>{e.tournament.grade}</td>
+                      <td>{e.tournament.grade === "D" ? "D (non-ranking)" : e.tournament.grade}</td>
                       <td>{fmt(e.tournamentEndDate)}</td>
                       <td>{FINISH_LABELS[e.finish]}</td>
                       <td className="text-right">{e.points}</td>
-                      <td>{e.counted ? "Yes" : e.expired ? "No, older than 52 weeks" : "No, outside best 6"}</td>
+                      <td>{countsReason(e)}</td>
                     </tr>
                   ))}
                 </tbody>

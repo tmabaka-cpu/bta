@@ -41,6 +41,7 @@ Tests: `npm test`.
 | Register new players | ✓ | ✓ | ✓ | |
 | Edit player master files | ✓ | ✓ | | |
 | Change player status | ✓ | ✓ | | |
+| Manage veterans bands | ✓ | ✓ | | |
 | Manage staff accounts | ✓ | | | |
 
 Defined in `src/lib/roles.ts`.
@@ -57,14 +58,27 @@ Defined in `src/lib/roles.ts`.
 - Status: active, inactive, suspended. Created/updated by and when.
 - Possible duplicates (same names and date of birth) are flagged before saving.
 
-## Rankings
+## Age groups and rankings
 
-`RankingPointEntry` holds one row per player, tournament and category; it is
-both the player's history and the source of the ranking. Current ranking per
-category = best 6 results in the last 52 weeks; ties go to fewer counted
-tournaments, then the best single result, else the rank is shared
-(`src/lib/rankings/compute.ts`). The points table (`PointsRule`) is versioned
-by `effectiveFrom`. Values are the draft table, pending BTA sign-off.
+- Rankings are kept separately for **Singles** and **Doubles**, one list per
+  category: Boys/Girls U10, U12, U14, U16, U18 (`BS14`, `GD12`, ...),
+  Men's/Women's Open (`MS`, `WD`, ...) and Veterans bands (`V35MS`, ...).
+- **Competition age** = the age a player turns on their birthday in the
+  current calendar year (year minus birth year).
+- A player may enter their own age group and any group above it; juniors and
+  veterans may also enter Open.
+- **Veterans bands** are managed by the Technical Manager on the Age groups
+  page: any number of bands, each with a minimum and optional maximum age and
+  the genders it covers. Each band gets Singles and Doubles rankings.
+- On 1 January, points in a group the player has outgrown stop counting
+  (they stay in the player's history, marked "aged out").
+- Tournament grades: **A**, **B**, **C** carry points; **D** is non-ranking
+  (recorded in history, 0 points).
+- Current ranking per category = best 6 results in the last 52 weeks; ties go
+  to fewer counted tournaments, then the best single result, else shared rank
+  (`src/lib/rankings/compute.ts`). Points table (`PointsRule`) is versioned
+  by `effectiveFrom`; values are the draft table, pending BTA sign-off.
+- Shared rules: `src/lib/age-groups.ts` (eligibility), `src/lib/categories.ts`.
 
 ## Layout
 

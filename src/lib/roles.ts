@@ -13,11 +13,13 @@ export type Permission =
   | "players:edit"
   | "players:changeStatus"
   | "users:manage"
-  | "rankings:view";
+  | "rankings:view"
+  | "settings:edit";
 
 // Phase 1 permission matrix. ASSUMPTION, to confirm with BTA:
 // - Admin: everything, including staff accounts.
-// - Technical Manager (overseer): full control of player master files.
+// - Technical Manager (overseer): full control of player master files and
+//   age group settings (veterans bands).
 // - Tournament Manager: can view and register new players (e.g. at a
 //   tournament), but not edit existing master files or change status.
 // - Referee: read only.
@@ -29,6 +31,7 @@ const MATRIX: Record<Role, Permission[]> = {
     "players:changeStatus",
     "users:manage",
     "rankings:view",
+    "settings:edit",
   ],
   TECHNICAL_MANAGER: [
     "players:view",
@@ -36,6 +39,7 @@ const MATRIX: Record<Role, Permission[]> = {
     "players:edit",
     "players:changeStatus",
     "rankings:view",
+    "settings:edit",
   ],
   TOURNAMENT_MANAGER: ["players:view", "players:create", "rankings:view"],
   REFEREE: ["players:view", "rankings:view"],
