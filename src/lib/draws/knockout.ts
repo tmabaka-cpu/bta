@@ -301,7 +301,8 @@ export type Finish =
   | "ROUND_OF_16"
   | "ROUND_OF_32"
   | "ROUND_OF_64"
-  | "ROUND_OF_128";
+  | "ROUND_OF_128"
+  | "QUALIFYING";
 
 const FINISH_BY_PLAYERS_LEFT: Record<number, Finish> = {
   2: "RUNNER_UP",
@@ -322,15 +323,17 @@ export function finishForLossInRound(round: number, rounds: number): Finish {
 /**
  * How far each entrant got, for the ranking points engine. A player who
  * lost after a bye is credited with the round they lost in. Entrants
- * still in the draw, and losers of the qualifying round (round 0), are
- * omitted.
+ * still in the draw are omitted. Losers of the qualifying round (round 0)
+ * get QUALIFYING (0 points, history only).
  */
 export function knockoutFinishes(draw: KnockoutDraw): Map<string, Finish> {
   const out = new Map<string, Finish>();
   for (const m of draw.matches) {
-    if (m.status === "PENDING" || m.status === "BYE" || !m.winnerId || m.round < 1) continue;
+    if (m.status === "PENDING" || m.status === "BYE" || !m.winnerId) continue;
     for (const s of [m.a, m.b]) {
-      if (s.kind === "ENTRANT" && s.entrantId !== m.winnerId) out.set(s.entrantId, finishForLossInRound(m.round, draw.rounds));
+      if (s.kind === "ENTRANT" && s.entrantId !== m.winnerId) {
+        out.set(s.entrantId, m.round === 0 ? "QUALIFYING" : finishForLossInRound(m.round, draw.rounds));
+      }
     }
     if (m.round === draw.rounds) out.set(m.winnerId, "WINNER");
   }

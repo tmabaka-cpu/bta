@@ -293,6 +293,6 @@ describe("BTA draw rules", () => {
     const after = recordKnockoutResult(d, q[0].id, { winnerId: qPlayers[0] });
     const target = after.matches.find((m) => m.id === q[0].nextMatchId)!;
     expect(target[q[0].nextSide!]).toEqual({ kind: "ENTRANT", entrantId: qPlayers[0] });
-    expect(knockoutFinishes(after).has(qPlayers[1])).toBe(false);
+    expect(knockoutFinishes(after).get(qPlayers[1])).toBe("QUALIFYING");
   });
 });
