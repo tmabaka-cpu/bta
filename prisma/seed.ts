@@ -47,6 +47,7 @@ async function main() {
     ROUND_OF_16: [70, 35, 18],
     ROUND_OF_32: [35, 18, 9],
     ROUND_OF_64: [15, 8, 4],
+    ROUND_OF_128: [8, 4, 2], // PLACEHOLDER until the ranking rules set it
   };
   const effectiveFrom = new Date("2026-01-01");
   const grades: TournamentGrade[] = ["A", "B", "C"];
