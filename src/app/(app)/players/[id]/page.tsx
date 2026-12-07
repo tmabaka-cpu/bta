@@ -11,8 +11,9 @@ import { deleteExternalRankingAction, setStatusAction } from "../actions";
 import { EXTERNAL_SYSTEM_LABELS, systemsFor } from "@/lib/external-rankings";
 import { ExternalRankingForm } from "./ExternalRankingForm";
 
-function countsReason(e: { counted: boolean; expired: boolean; agedOut: boolean; points: number }) {
+function countsReason(e: { counted: boolean; expired: boolean; agedOut: boolean; points: number; finish: string }) {
   if (e.counted) return "Yes";
+  if (e.finish === "QUALIFYING") return "No, qualifying only";
   if (e.points === 0) return "No, non-ranking event";
   if (e.agedOut) return "No, no longer in this age group or division";
   if (e.expired) return "No, older than 52 weeks";
