@@ -60,3 +60,17 @@ describe("ranking exclusions", () => {
     expect(flag).toMatchObject({ counted: false, agedOut: true });
   });
 });
+
+describe("qualifying losers", () => {
+  it("are not counted as tournaments played in tie-breaks", () => {
+    // a and b both have 100 counted points from one event; a also lost in qualifying (0 points).
+    const rows = computeRanking(
+      [e("a", "1", "2026-06-01", 100), e("a", "q", "2026-07-01", 0), e("b", "1", "2026-06-01", 100)],
+      asOf,
+    );
+    expect(rows.map((r) => [r.playerId, r.rank, r.countedTournaments])).toEqual([
+      ["a", 1, 1],
+      ["b", 1, 1],
+    ]);
+  });
+});

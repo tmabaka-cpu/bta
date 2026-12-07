@@ -36,6 +36,7 @@ export const FINISH_LABELS = {
   ROUND_OF_32: "Round of 32",
   ROUND_OF_64: "Round of 64",
   ROUND_OF_128: "Round of 128",
+  QUALIFYING: "Lost in qualifying",
   ROUND_ROBIN: "Round robin stage",
   PARTICIPATION: "Participation",
 } as const;
