@@ -8,6 +8,11 @@ import {
   groupStandings,
   knockoutFinishes,
   knockoutLayout,
+  allowedFormats,
+  formatProblem,
+  knockoutDrawSize,
+  seedCount,
+  seedsForDrawSize,
   mixedFinishes,
   roundRobinFinishes,
   recordGroupResult,
@@ -246,5 +251,48 @@ describe("finishes for ranking points", () => {
     expect(f.get(third)).toMatchObject({ finish: "ROUND_OF_16", groupPosition: 3, groupWins: 0 });
     // qualifiers have no finish until they lose in the knockout
     expect(f.has(d.groups[0].entrantIds[0])).toBe(false);
+  });
+});
+
+describe("BTA draw rules", () => {
+  it("picks draw sizes 16/32/64/128 and a quarter of the draw as seeds", () => {
+    expect([9, 16, 17, 32, 33, 64, 65, 128, 129, 200].map(knockoutDrawSize)).toEqual([
+      16, 16, 32, 32, 64, 64, 128, 128, 128, 128,
+    ]);
+    expect([16, 32, 64, 128].map(seedsForDrawSize)).toEqual([4, 8, 16, 32]);
+    expect(seedCount("KNOCKOUT", 20)).toBe(8);
+    expect(seedCount("MIXED", 12, 3)).toBe(3);
+  });
+
+  it("allows knockout from 9 entries and groups up to 16", () => {
+    expect(allowedFormats(8)).toEqual(["ROUND_ROBIN", "MIXED"]);
+    expect(allowedFormats(12)).toEqual(["KNOCKOUT", "ROUND_ROBIN", "MIXED"]);
+    expect(allowedFormats(17)).toEqual(["KNOCKOUT"]);
+    expect(formatProblem("KNOCKOUT", 8)).toMatch(/at least 9/);
+    expect(formatProblem("ROUND_ROBIN", 17)).toMatch(/up to 16/);
+  });
+
+  it("uses a 16 draw with byes for 9 entries", () => {
+    const d = generateKnockout(players(9, 4), { drawSize: knockoutDrawSize(9), randomSeed: 1 });
+    expect(d.size).toBe(16);
+    expect(d.matches.filter((m) => m.round === 1 && m.status === "BYE")).toHaveLength(7);
+  });
+
+  it("adds a qualifying round above 128, never for seeds", () => {
+    const d = generateKnockout(players(131, 32), { drawSize: knockoutDrawSize(131), randomSeed: 4 });
+    expect(d.size).toBe(128);
+    const q = d.matches.filter((m) => m.round === 0);
+    expect(q).toHaveLength(3);
+    const qPlayers = q.flatMap((m) => [m.a, m.b]).map((s) => (s as { entrantId: string }).entrantId);
+    expect(qPlayers.every((id) => Number(id.slice(1)) > 32)).toBe(true);
+    // every entrant appears once: 125 directly in round 1, 6 in qualifying
+    const r1 = d.matches.filter((m) => m.round === 1).flatMap((m) => [m.a, m.b]);
+    expect(r1.filter((s) => s.kind === "ENTRANT")).toHaveLength(125);
+    expect(r1.filter((s) => s.kind === "TBD")).toHaveLength(3);
+    // the qualifier winner moves into round 1
+    const after = recordKnockoutResult(d, q[0].id, { winnerId: qPlayers[0] });
+    const target = after.matches.find((m) => m.id === q[0].nextMatchId)!;
+    expect(target[q[0].nextSide!]).toEqual({ kind: "ENTRANT", entrantId: qPlayers[0] });
+    expect(knockoutFinishes(after).has(qPlayers[1])).toBe(false);
   });
 });

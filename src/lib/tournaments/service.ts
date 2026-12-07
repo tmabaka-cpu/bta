@@ -1,6 +1,10 @@
 import { Prisma, type DrawFormat } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { getCategoryRanking } from "@/lib/rankings/queries";
 import {
+  formatProblem,
+  knockoutDrawSize,
+  seedCount,
   generateKnockout,
   generateMixed,
   generateRoundRobin,
@@ -231,20 +235,73 @@ export interface DrawSettings {
   qualifiersPerGroup?: number | null;
 }
 
-/** Build the draw from the current entries and seeds, replacing any unlocked draw. */
+const groupsFor = (settings: DrawSettings) =>
+  settings.format === "KNOCKOUT" ? 1 : settings.format === "ROUND_ROBIN" ? (settings.groupCount ?? 1) : (settings.groupCount ?? 2);
+
+/**
+ * Seed entries from the current ranking list of the event's category, as at
+ * the tournament start date: best ranked = seed 1. Knockout seeds a quarter
+ * of the draw size; round robin and mixed seed one per group. Doubles pairs
+ * are ordered by the two partners' combined ranking points. Unranked
+ * entries are never seeded. Returns how many seeds were set.
+ */
+export async function seedFromRankings(eventId: string, settings: DrawSettings) {
+  const event = await loadEvent(eventId);
+  assertEntriesEditable(event);
+  const entries = await prisma.tournamentEntry.findMany({ where: { eventId }, orderBy: { createdAt: "asc" } });
+  const ranking = await getCategoryRanking(event.categoryCode, event.tournament.startDate);
+  const byPlayer = new Map(ranking.map((r) => [r.playerId, r]));
+  const scored = entries
+    .map((e) => {
+      const rows = [e.playerId, e.partnerId].flatMap((id) => (id && byPlayer.get(id) ? [byPlayer.get(id)!] : []));
+      return {
+        entry: e,
+        ranked: rows.length > 0,
+        points: rows.reduce((sum, r) => sum + r.totalPoints, 0),
+        bestRank: Math.min(...rows.map((r) => r.rank), Infinity),
+      };
+    })
+    .filter((x) => x.ranked)
+    .sort((a, b) => b.points - a.points || a.bestRank - b.bestRank);
+  const count = Math.min(seedCount(settings.format, entries.length, groupsFor(settings)), scored.length);
+  const seeds: Record<string, number | null> = Object.fromEntries(entries.map((e) => [e.id, null]));
+  scored.slice(0, count).forEach((x, i) => (seeds[x.entry.id] = i + 1));
+  await setSeeds(eventId, seeds);
+  return count;
+}
+
+/**
+ * Build the draw from the current entries and seeds, replacing any
+ * unlocked draw. Follows BTA's draw rules (src/lib/draws/rules.ts). If no
+ * seeds have been set, seeds come from the current rankings first.
+ */
 export async function generateDraw(eventId: string, settings: DrawSettings, randomSeed = newRandomSeed()) {
   const event = await loadEvent(eventId);
   if (event.drawLocked) throw new TournamentError("The draw is locked because play has started");
+  const count = await prisma.tournamentEntry.count({ where: { eventId } });
+  const problem = formatProblem(settings.format, count);
+  if (problem) throw new TournamentError(problem);
+  if (settings.format === "MIXED" && groupsFor(settings) < 2) {
+    throw new TournamentError("Mixed needs at least 2 groups. With one group, choose round robin");
+  }
+  const hasSeeds = (await prisma.tournamentEntry.count({ where: { eventId, seed: { not: null } } })) > 0;
+  if (!hasSeeds) await seedFromRankings(eventId, settings);
+
   const entries = await prisma.tournamentEntry.findMany({
     where: { eventId },
     include: { player: true, partner: true },
     orderBy: [{ seed: "asc" }, { createdAt: "asc" }],
   });
-  if (entries.length < 2) throw new TournamentError("At least 2 entries are needed to make a draw");
   const seeds = entries.flatMap((e) => (e.seed ? [e.seed] : [])).sort((a, b) => a - b);
   seeds.forEach((s, i) => {
     if (s !== i + 1) throw new TournamentError(`Seeds must run from 1 to ${seeds.length} without gaps`);
   });
+  const maxSeeds = seedCount(settings.format, entries.length, groupsFor(settings));
+  if (seeds.length > maxSeeds) {
+    throw new TournamentError(
+      `This draw takes ${maxSeeds} seed${maxSeeds === 1 ? "" : "s"}, but ${seeds.length} are set. Clear the extra seeds or use "Seed from rankings"`,
+    );
+  }
 
   // Entrants are entries (a player, or a pair in doubles); the ranking
   // engine maps an entry back to its player(s).
@@ -257,12 +314,12 @@ export async function generateDraw(eventId: string, settings: DrawSettings, rand
   let draw: Draw;
   try {
     if (settings.format === "KNOCKOUT") {
-      draw = generateKnockout(entrants, { randomSeed });
+      draw = generateKnockout(entrants, { randomSeed, drawSize: knockoutDrawSize(entrants.length) });
     } else if (settings.format === "ROUND_ROBIN") {
-      draw = generateRoundRobin(entrants, { groupCount: settings.groupCount ?? 1, randomSeed });
+      draw = generateRoundRobin(entrants, { groupCount: groupsFor(settings), randomSeed });
     } else {
       draw = generateMixed(entrants, {
-        groupCount: settings.groupCount ?? 2,
+        groupCount: groupsFor(settings),
         qualifiersPerGroup: settings.qualifiersPerGroup ?? 2,
         randomSeed,
       });

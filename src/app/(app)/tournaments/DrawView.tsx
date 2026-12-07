@@ -13,6 +13,7 @@ function slotText(s: Slot, names: Names): string {
 const score = (m: Match) => m.sets?.map((s) => `${s.a}-${s.b}`).join(" ") ?? "";
 
 function roundName(round: number, rounds: number) {
+  if (round === 0) return "Qualifying";
   const left = 2 ** (rounds - round + 1);
   if (left === 2) return "Final";
   if (left === 4) return "Semi-finals";
@@ -21,7 +22,8 @@ function roundName(round: number, rounds: number) {
 }
 
 function Bracket({ draw, names }: { draw: KnockoutDraw; names: Names }) {
-  const rounds = Array.from({ length: draw.rounds }, (_, i) => i + 1);
+  const hasQualifying = draw.matches.some((m) => m.round === 0);
+  const rounds = Array.from({ length: draw.rounds + (hasQualifying ? 1 : 0) }, (_, i) => (hasQualifying ? i : i + 1));
   return (
     <div className="bracket">
       {rounds.map((r) => (

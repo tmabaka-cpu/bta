@@ -62,6 +62,13 @@ export interface KnockoutOptions {
   drawSeedBands?: boolean;
   /** Prefix for match ids, e.g. "KO". */
   idPrefix?: string;
+  /**
+   * Main draw size (a power of two). Default: the next power of two.
+   * With more entrants than this, a qualifying round is added: unseeded
+   * entrants are drawn by lot to play off for the remaining places.
+   * BTA sizes come from rules.ts (knockoutDrawSize).
+   */
+  drawSize?: number;
 }
 
 function validateEntrants(entrants: Entrant[]): void {
@@ -85,7 +92,9 @@ function validateEntrants(entrants: Entrant[]): void {
 
 /**
  * Generate a single-elimination draw. Byes go to the top seeds, unseeded
- * entrants are placed by lot.
+ * entrants are placed by lot. If there are more entrants than the draw
+ * size, unseeded entrants drawn by lot play a qualifying round (round 0)
+ * whose winners take the remaining main-draw places.
  */
 export function generateKnockout(
   entrants: Entrant[],
@@ -93,21 +102,38 @@ export function generateKnockout(
 ): KnockoutDraw {
   if (entrants.length < 2) throw new Error("A knockout draw needs at least 2 entrants");
   validateEntrants(entrants);
+  const size = options.drawSize ?? nextPowerOfTwo(entrants.length);
+  bracketOrder(size); // validates power of two
   const seedCount = entrants.filter((e) => e.seed !== undefined).length;
-  if (seedCount > nextPowerOfTwo(entrants.length) / 2) {
+  if (seedCount > size / 2) {
     throw new Error("Too many seeds: at most half the draw size can be seeded");
   }
+  const qualifiers = Math.max(0, entrants.length - size);
+  const unseededCount = entrants.length - seedCount;
+  if (qualifiers * 2 > unseededCount) {
+    throw new Error(`Not enough unseeded entrants to fill ${qualifiers} qualifying matches`);
+  }
+  if (size < entrants.length && qualifiers === 0) throw new Error("Draw size too small");
   const rng = createRng(options.randomSeed ?? Date.now());
-  const size = nextPowerOfTwo(entrants.length);
+  const prefix = options.idPrefix ?? "KO";
   const order = bracketOrder(size);
-  const byes = size - entrants.length;
+  const mainCount = entrants.length - qualifiers; // entrants + qualifier places in the main draw
+  const byes = size - mainCount;
 
   // rank -> slot
   const byRank = new Map<number, Slot>();
   const seeded = entrants
     .filter((e) => e.seed !== undefined)
     .sort((a, b) => (a.seed as number) - (b.seed as number));
-  const unseeded = entrants.filter((e) => e.seed === undefined);
+  let unseeded = shuffle(
+    entrants.filter((e) => e.seed === undefined),
+    rng,
+  );
+
+  // Qualifying round: the first 2q unseeded (already in random order) pair off.
+  const qualifyingPairs: [Entrant, Entrant][] = [];
+  for (let i = 0; i < qualifiers; i++) qualifyingPairs.push([unseeded[2 * i], unseeded[2 * i + 1]]);
+  unseeded = unseeded.slice(qualifiers * 2);
 
   // Place seeds, drawing within bands.
   const drawBands = options.drawSeedBands ?? true;
@@ -129,14 +155,40 @@ export function generateKnockout(
   for (let r = 1; r <= size / 2; r++) if (!byRank.has(r)) byeFor.push(r);
   for (const r of byeFor.slice(0, byes)) byRank.set(size + 1 - r, { kind: "BYE" });
 
-  // Unseeded fill the rest by lot.
+  // Unseeded entrants and qualifier places fill the rest by lot.
+  const pool: Slot[] = shuffle(
+    [
+      ...unseeded.map((e): Slot => ({ kind: "ENTRANT", entrantId: e.id })),
+      ...qualifyingPairs.map((_, k): Slot => ({ kind: "TBD", fromMatchId: `${prefix}-Q-M${k + 1}`, label: `Q${k + 1}` })),
+    ],
+    rng,
+  );
   const freeRanks: number[] = [];
   for (let r = 1; r <= size; r++) if (!byRank.has(r)) freeRanks.push(r);
-  const drawn = shuffle(unseeded, rng);
-  freeRanks.forEach((r, k) => byRank.set(r, { kind: "ENTRANT", entrantId: drawn[k].id }));
+  freeRanks.forEach((r, k) => byRank.set(r, pool[k]));
 
   const lines = order.map((r) => byRank.get(r) as Slot);
-  return buildKnockoutFromLines(lines, options.idPrefix ?? "KO");
+  const draw = buildKnockoutFromLines(lines, prefix);
+  if (qualifiers === 0) return draw;
+
+  // Qualifying matches (round 0) feed the main-draw slot labelled Q1, Q2...
+  const qualifying: Match[] = qualifyingPairs.map(([a, b], k) => {
+    const id = `${prefix}-Q-M${k + 1}`;
+    const target = draw.matches.find(
+      (m) => m.round === 1 && [m.a, m.b].some((s) => s.kind === "TBD" && s.fromMatchId === id),
+    )!;
+    return {
+      id,
+      round: 0,
+      position: k + 1,
+      a: { kind: "ENTRANT", entrantId: a.id },
+      b: { kind: "ENTRANT", entrantId: b.id },
+      nextMatchId: target.id,
+      nextSide: target.a.kind === "TBD" && target.a.fromMatchId === id ? "a" : "b",
+      status: "PENDING",
+    };
+  });
+  return { ...draw, matches: [...qualifying, ...draw.matches] };
 }
 
 /**
@@ -248,7 +300,8 @@ export type Finish =
   | "QUARTER_FINAL"
   | "ROUND_OF_16"
   | "ROUND_OF_32"
-  | "ROUND_OF_64";
+  | "ROUND_OF_64"
+  | "ROUND_OF_128";
 
 const FINISH_BY_PLAYERS_LEFT: Record<number, Finish> = {
   2: "RUNNER_UP",
@@ -257,23 +310,25 @@ const FINISH_BY_PLAYERS_LEFT: Record<number, Finish> = {
   16: "ROUND_OF_16",
   32: "ROUND_OF_32",
   64: "ROUND_OF_64",
+  128: "ROUND_OF_128",
 };
 
 /** The finish for losing in a given round of a bracket with `rounds` rounds. */
 export function finishForLossInRound(round: number, rounds: number): Finish {
   const left = 2 ** (rounds - round + 1);
-  return FINISH_BY_PLAYERS_LEFT[Math.min(left, 64)];
+  return FINISH_BY_PLAYERS_LEFT[Math.min(left, 128)];
 }
 
 /**
  * How far each entrant got, for the ranking points engine. A player who
  * lost after a bye is credited with the round they lost in. Entrants
- * still in the draw are omitted.
+ * still in the draw, and losers of the qualifying round (round 0), are
+ * omitted.
  */
 export function knockoutFinishes(draw: KnockoutDraw): Map<string, Finish> {
   const out = new Map<string, Finish>();
   for (const m of draw.matches) {
-    if (m.status === "PENDING" || m.status === "BYE" || !m.winnerId) continue;
+    if (m.status === "PENDING" || m.status === "BYE" || !m.winnerId || m.round < 1) continue;
     for (const s of [m.a, m.b]) {
       if (s.kind === "ENTRANT" && s.entrantId !== m.winnerId) out.set(s.entrantId, finishForLossInRound(m.round, draw.rounds));
     }

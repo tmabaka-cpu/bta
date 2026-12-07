@@ -1,7 +1,7 @@
 import { readSheet } from "read-excel-file/node";
 import writeExcelFile from "write-excel-file/node";
 import { parseCsv } from "./csv";
-import { normalizeRows } from "./normalize";
+import { mapHeaders, normalizeRows } from "./normalize";
 import type { ImportRow } from "./types";
 
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
@@ -12,7 +12,12 @@ type Cell = string | number | boolean | Date | null | undefined;
 /** Turn a grid into header -> value records, skipping any title lines above the table. */
 export function gridToRows(grid: Cell[][]): ImportRow[] {
   const filled = (r: Cell[] | undefined) => (r ?? []).filter((c) => c !== null && c !== undefined && String(c).trim() !== "").length;
-  const headerIdx = grid.findIndex((r) => filled(r) >= 2);
+  // Header row: the first row with a column name we recognise (so a single
+  // "BTA Code" column works), else the first row with two or more cells.
+  const recognised = (r: Cell[] | undefined) =>
+    mapHeaders((r ?? []).filter((c) => c !== null && c !== undefined).map(String)).size > 0;
+  let headerIdx = grid.slice(0, 20).findIndex(recognised);
+  if (headerIdx < 0) headerIdx = grid.findIndex((r) => filled(r) >= 2);
   if (headerIdx < 0) return [];
   const headers = grid[headerIdx].map((h, i) => (h === null || h === undefined || String(h).trim() === "" ? `Column ${i + 1}` : String(h).trim()));
   const body = grid.slice(headerIdx + 1);

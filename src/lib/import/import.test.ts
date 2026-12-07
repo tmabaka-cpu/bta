@@ -201,6 +201,11 @@ describe("readPlayerList", () => {
     expect(tpl[0].dateOfBirth?.toISOString().slice(0, 10)).toBe("2012-03-25");
   });
 
+  it("reads a file with only a BTA Code column", async () => {
+    const rows = await readPlayerList(new TextEncoder().encode("BTA Code\nBTA00001\nBTA00002\n"), "codes.csv");
+    expect(rows.map((r) => r.code)).toEqual(["BTA00001", "BTA00002"]);
+  });
+
   it("rejects old .xls files with a clear message", async () => {
     await expect(readPlayerList(new Uint8Array([1]), "old.xls")).rejects.toThrow(/Save As/);
   });

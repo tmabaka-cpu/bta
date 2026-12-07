@@ -141,5 +141,11 @@ Defined in `src/lib/roles.ts`.
   - *Mixed*: round robin groups, then a knockout. Group winners are placed
     as seeds (A1 top, B1 bottom), byes go to group winners, and runners-up
     are placed to avoid their own group winner until as late as possible.
+  - BTA rules (`src/lib/draws/rules.ts`): knockout from 9 entries, with a
+    16, 32, 64 or 128 draw; above 128 a qualifying round of unseeded players
+    drawn by lot. Round robin / mixed only up to 16 entries; 8 or fewer must
+    use them. Seeds: a quarter of the knockout draw size, or one per group,
+    in current-ranking order ("Seed from rankings", or automatic when no
+    seeds are set). Doubles pairs rank by combined points.
   - The lot number (random seed) is stored, so a draw can be reproduced.
     Lock a draw when play starts.

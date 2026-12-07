@@ -13,6 +13,7 @@ import {
   generateDraw,
   previewImport,
   removeEntry,
+  seedFromRankings,
   setDrawLocked,
   setSeeds,
   TournamentError,
@@ -180,5 +181,15 @@ export async function lockDrawAction(tournamentId: string, eventId: string, lock
   await guarded(eventPath(tournamentId, eventId), async () => {
     await setDrawLocked(eventId, locked);
     return locked ? "Draw locked" : "Draw unlocked";
+  });
+}
+
+export async function seedFromRankingsAction(tournamentId: string, eventId: string, formData: FormData) {
+  await requirePermission("tournaments:manage");
+  await guarded(eventPath(tournamentId, eventId), async () => {
+    const raw = Object.fromEntries([...formData.entries()].filter(([, v]) => v !== ""));
+    const settings = drawSchema.parse(raw);
+    const n = await seedFromRankings(eventId, settings);
+    return n ? `${n} seed${n === 1 ? "" : "s"} set from the current rankings` : "No entries are ranked yet, so nobody is seeded";
   });
 }

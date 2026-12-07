@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/session";
 import { can } from "@/lib/roles";
-import type { Draw } from "@/lib/draws";
+import { allowedFormats, knockoutDrawSize, qualifyingMatches, seedsForDrawSize, type Draw } from "@/lib/draws";
 import {
   addEntryAction,
   generateDrawAction,
   lockDrawAction,
   removeEntryAction,
   saveSeedsAction,
+  seedFromRankingsAction,
   uploadListAction,
 } from "../../../actions";
 import { DrawView } from "../../../DrawView";
@@ -45,6 +46,22 @@ export default async function EventPage({
   const doubles = event.category.eventType === "DOUBLES";
   const names = new Map(event.entries.map((e) => [e.id, { label: entryName(e), seed: e.seed }]));
   const year = event.tournament.startDate.getUTCFullYear();
+  const n = event.entries.length;
+  const formats = allowedFormats(n);
+  const defaultFormat = formats.includes(event.format) ? event.format : (formats[0] ?? event.format);
+  const size = knockoutDrawSize(n);
+  const ruleText =
+    n < 2
+      ? "At least 2 entries are needed for a draw."
+      : [
+          formats.includes("KNOCKOUT") &&
+            `Knockout: ${size} draw, ${seedsForDrawSize(size)} seeds` +
+              (qualifyingMatches(n) ? `, ${qualifyingMatches(n)} qualifying match${qualifyingMatches(n) === 1 ? "" : "es"} (unseeded players drawn by lot)` : n < size ? `, ${size - n} byes` : ""),
+          formats.includes("ROUND_ROBIN") && "Round robin (one group) or mixed (two or more groups): one seed per group",
+          !formats.includes("KNOCKOUT") && "Knockout needs at least 9 entries",
+        ]
+          .filter(Boolean)
+          .join(". ") + ".";
   const bind = <A extends unknown[], R>(fn: (t: string, e: string, ...a: A) => R) => fn.bind(null, id, eventId);
 
   return (
@@ -198,14 +215,18 @@ export default async function EventPage({
 
       <section>
         <h2>Draw</h2>
+        <p className="muted mb-2 text-sm">
+          {n} {doubles ? "pairs" : "entries"}. {ruleText} Seeds follow the current {event.category.name} ranking; if no
+          seeds are set when the draw is made, they are set from the rankings automatically.
+        </p>
         {manage && (
           <form action={bind(generateDrawAction)} className="card mb-4 flex flex-wrap items-end gap-3">
             <label className="field">
               <span>Format</span>
-              <select name="format" defaultValue={event.format}>
-                {Object.entries(FORMAT_LABELS).map(([k, v]) => (
+              <select name="format" defaultValue={defaultFormat}>
+                {formats.map((k) => (
                   <option key={k} value={k}>
-                    {v}
+                    {FORMAT_LABELS[k]}
                   </option>
                 ))}
               </select>
@@ -226,6 +247,9 @@ export default async function EventPage({
               />
             </label>
             <button className="btn-primary">{draw ? "Make the draw again" : "Make the draw"}</button>
+            <button formAction={bind(seedFromRankingsAction)} className="btn">
+              Seed from rankings
+            </button>
           </form>
         )}
         {draw ? (
