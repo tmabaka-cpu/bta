@@ -339,7 +339,9 @@ enum FinishRound {
   ROUND_OF_16
   ROUND_OF_32
   ROUND_OF_64
+  ROUND_OF_128 // first-round losers in a 128 draw
 }
+// Losing in qualifying (draws above 128 entries) gives no finish for now.
 // Round-robin positions map onto these stages (1st WINNER, 2nd RUNNER_UP,
 // 3-4 SEMI_FINAL, 5-8 QUARTER_FINAL); a mixed-format group exit gets the
 // stage before the first knockout round.
