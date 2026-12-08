@@ -1,0 +1,468 @@
+// Botswana Tennis Association: tournament and ranking system
+// Data model for phase 1 (pilot).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Staff users and roles ----------
+
+enum Role {
+  ADMIN
+  TECHNICAL_MANAGER // BTA Technical Manager (overseer)
+  TOURNAMENT_MANAGER
+  REFEREE
+  PLAYER // player portal: sees only their own master file, history and rankings
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  // Null until an invited account is activated (the user sets a password).
+  passwordHash String?
+  role         Role
+  active       Boolean   @default(true)
+  // PLAYER accounts only: the one master file this account belongs to.
+  playerId     String?   @unique
+  player       Player?   @relation(fields: [playerId], references: [id])
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  authTokens     AuthToken[]
+  invitedPlayers User[]         @relation("UserInvitedBy")
+  invitedById    String?
+  invitedBy      User?          @relation("UserInvitedBy", fields: [invitedById], references: [id])
+  entryRequests  EntryRequest[] @relation("EntryRequestBy")
+  entryDecisions EntryRequest[] @relation("EntryDecidedBy")
+
+  playersCreated     Player[]       @relation("PlayerCreatedBy")
+  playersUpdated     Player[]       @relation("PlayerUpdatedBy")
+  tournamentsCreated Tournament[]   @relation("TournamentCreatedBy")
+  playerImports      PlayerImport[]
+}
+
+enum AuthTokenType {
+  INVITE // first-time activation: set a password
+  PASSWORD_RESET
+}
+
+// One-time links sent by email. Only a SHA-256 hash of the token is stored.
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, type])
+}
+
+// ---------- Player master file ----------
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum IdDocumentType {
+  OMANG // Botswana national identity card
+  PASSPORT
+  BIRTH_CERTIFICATE // for juniors without Omang
+  OTHER
+}
+
+enum PlayerStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model Club {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  town      String?
+  district  String?
+  createdAt DateTime @default(now())
+
+  players Player[]
+}
+
+model Player {
+  id   String @id @default(cuid())
+  // Unique BTA player code, e.g. BTA00042. Assigned by the system, never edited.
+  code String @unique
+
+  firstName    String
+  middleName   String?
+  lastName     String
+  gender       Gender
+  dateOfBirth  DateTime @db.Date
+  placeOfBirth String?
+  nationality  String   @default("Botswana")
+
+  idType   IdDocumentType
+  idNumber String
+
+  phone                 String?
+  altPhone              String?
+  email                 String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+
+  village  String? // current village / town
+  district String? // current district
+
+  clubId String?
+  club   Club?   @relation(fields: [clubId], references: [id])
+
+  // Wheelchair tennis: a player with a wheelchair classification may enter
+  // wheelchair events. Division OPEN = Men's / Women's by gender; QUAD.
+  wheelchair         Boolean             @default(false)
+  wheelchairDivision WheelchairDivision?
+  // Classification must be confirmed by the Technical Manager before the
+  // player can enter wheelchair events.
+  wheelchairStatus   WheelchairStatus?
+
+  status PlayerStatus @default(ACTIVE)
+  notes  String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  createdBy   User?    @relation("PlayerCreatedBy", fields: [createdById], references: [id])
+  updatedById String?
+  updatedBy   User?    @relation("PlayerUpdatedBy", fields: [updatedById], references: [id])
+
+  rankingPoints    RankingPointEntry[]
+  externalRankings ExternalRanking[]
+  entries          TournamentEntry[]   @relation("EntryPlayer")
+  partnerOf        TournamentEntry[]   @relation("EntryPartner")
+  account          User?
+  entryRequests    EntryRequest[]      @relation("RequestPlayer")
+  partnerRequests  EntryRequest[]      @relation("RequestPartner")
+
+  @@unique([idType, idNumber])
+  @@index([lastName, firstName])
+}
+
+enum WheelchairDivision {
+  OPEN // Men's / Women's wheelchair, by gender
+  QUAD // mixed-gender Quad division
+}
+
+enum WheelchairStatus {
+  PENDING
+  CONFIRMED
+}
+
+// Rankings held outside BTA, recorded on the player's master file.
+enum ExternalRankingSystem {
+  CAT // Confederation of African Tennis (now Tennis Africa); per age group
+  WORLD_TENNIS_JUNIOR // ITF World Tennis Tour Juniors
+  ATP // men
+  WTA // women
+  ITF_WHEELCHAIR // UNIQLO / ITF wheelchair rankings
+}
+
+model ExternalRanking {
+  id          String                @id @default(cuid())
+  playerId    String
+  player      Player                @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  system      ExternalRankingSystem
+  // CAT only: "U12", "U14", "U16" or "U18"; empty for the other systems.
+  ageGroup    String                @default("")
+  eventType   EventType             @default(SINGLES)
+  rank        Int
+  points      Int?
+  asOf        DateTime              @db.Date // date of the published ranking list
+  updatedAt   DateTime              @updatedAt
+  id       String                @id @default(cuid())
+  playerId String
+  player   Player                @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  system   ExternalRankingSystem
+  // CAT only: "U12", "U14" or "U16"; empty for the other systems.
+  ageGroup  String    @default("")
+  eventType EventType @default(SINGLES)
+  rank      Int
+  points    Int?
+  asOf      DateTime  @db.Date // date of the published ranking list
+  updatedAt DateTime  @updatedAt
+  updatedById String?
+
+  @@unique([playerId, system, ageGroup, eventType])
+}
+
+// Atomic counters, e.g. name = "player_code".
+model Counter {
+  name  String @id
+  value Int    @default(0)
+}
+
+// ---------- Tournaments and ranking points ----------
+// Minimal tournament record so player history and rankings work.
+// Draws, entries and match results are built on top of this separately.
+
+enum TournamentGrade {
+  A // highest grade, most points
+  B
+  C
+  D // non-ranking: recorded in history, carries no ranking points
+}
+
+model Tournament {
+  id                String           @id @default(cuid())
+  name              String
+  grade             TournamentGrade
+  startDate         DateTime         @db.Date
+  endDate           DateTime         @db.Date
+  venue             String?
+  status            TournamentStatus @default(DRAFT)
+  // Player portal self-registration.
+  onlineEntries     Boolean          @default(false) // players can request entry online
+  entryDeadline     DateTime?        @db.Date // last day to request (inclusive)
+  // false: a Tournament Manager approves each request; true: eligible
+  // requests go straight onto the entry list.
+  autoAcceptEntries Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  createdById       String?
+  createdBy         User?            @relation("TournamentCreatedBy", fields: [createdById], references: [id])
+
+  rankingPoints RankingPointEntry[]
+  events        TournamentEvent[]
+}
+
+enum TournamentStatus {
+  DRAFT // being set up, entries open
+  DRAWS_MADE // at least one event has a draw
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum DrawFormat {
+  KNOCKOUT
+  ROUND_ROBIN
+  MIXED // round robin groups, then knockout
+}
+
+model TournamentEvent {
+  id                 String          @id @default(cuid())
+  tournamentId       String
+  tournament         Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  categoryCode       String
+  category           RankingCategory @relation(fields: [categoryCode], references: [code])
+  format             DrawFormat      @default(KNOCKOUT)
+  // Round robin and mixed: number of groups and how many go through.
+  groupCount         Int?
+  qualifiersPerGroup Int?
+  // The generated draw (see src/lib/draws/types.ts) and the random seed used,
+  // so a draw can be reproduced and audited.
+  draw               Json?
+  drawRandomSeed     Int?
+  drawGeneratedAt    DateTime?
+  drawLocked         Boolean         @default(false) // true once play starts
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  entries  TournamentEntry[]
+  imports  PlayerImport[]
+  requests EntryRequest[]
+
+  @@unique([tournamentId, categoryCode])
+}
+
+enum EntrySource {
+  MANUAL
+  IMPORT
+  ONLINE // player's own request from the player portal
+}
+
+model TournamentEntry {
+  id        String          @id @default(cuid())
+  eventId   String
+  event     TournamentEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    Player          @relation("EntryPlayer", fields: [playerId], references: [id])
+  // Doubles: the second player of the pair. Null for singles.
+  partnerId String?
+  partner   Player?         @relation("EntryPartner", fields: [partnerId], references: [id])
+  seed      Int?
+  source    EntrySource     @default(MANUAL)
+  createdAt DateTime        @default(now())
+
+  @@unique([eventId, playerId])
+  @@unique([eventId, seed])
+  @@unique([eventId, partnerId])
+}
+
+enum EntryRequestStatus {
+  PENDING
+  APPROVED // an entry was created
+  REJECTED
+  WITHDRAWN // by the player, before a decision
+}
+
+// A player's request, from the player portal, to enter an event.
+model EntryRequest {
+  id            String             @id @default(cuid())
+  eventId       String
+  event         TournamentEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerId      String
+  player        Player             @relation("RequestPlayer", fields: [playerId], references: [id])
+  partnerId     String?
+  partner       Player?            @relation("RequestPartner", fields: [partnerId], references: [id])
+  status        EntryRequestStatus @default(PENDING)
+  playerNote    String?
+  staffNote     String? // reason shown to the player when rejected
+  requestedById String
+  requestedBy   User               @relation("EntryRequestBy", fields: [requestedById], references: [id])
+  decidedById   String?
+  decidedBy     User?              @relation("EntryDecidedBy", fields: [decidedById], references: [id])
+  decidedAt     DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([eventId, status])
+  @@index([playerId])
+}
+
+enum ImportStatus {
+  PENDING // checked, waiting for someone to confirm
+  APPLIED
+  DISCARDED
+}
+
+model PlayerImport {
+  id           String          @id @default(cuid())
+  eventId      String
+  event        TournamentEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  fileName     String
+  uploadedById String
+  uploadedBy   User            @relation(fields: [uploadedById], references: [id])
+  uploadedAt   DateTime        @default(now())
+  status       ImportStatus    @default(PENDING)
+  // Row-by-row results (src/lib/import/types.ts ImportReport), as JSON.
+  report       Json
+  totalRows    Int
+  okRows       Int
+  reviewRows   Int
+  blockedRows  Int
+  appliedAt    DateTime?
+  appliedRows  Int?
+}
+
+enum EventType {
+  SINGLES
+  DOUBLES
+}
+
+enum AgeGroupKind {
+  JUNIOR // U10, U12, U14, U16, U18 (Boys / Girls)
+  OPEN // Men's / Women's; juniors and veterans may also enter
+  VETERANS // bands defined by the Technical Manager (VeteransBand)
+}
+
+// One ranking list per category, e.g. "BS14" (Boys U14 Singles),
+// "GD12" (Girls U12 Doubles), "MS" (Men's Open Singles).
+// Eligibility: competition age (age on the player's birthday in the
+// current calendar year) must be within [minAge, maxAge]; null = no bound.
+// Juniors have only maxAge, Open has neither, Veterans get theirs from
+// their band.
+model RankingCategory {
+  code               String              @id
+  name               String
+  eventType          EventType
+  ageGroupKind       AgeGroupKind
+  gender             Gender?
+  minAge             Int?
+  maxAge             Int?
+  // Set for wheelchair categories; only wheelchair players may enter them.
+  wheelchairDivision WheelchairDivision?
+  active             Boolean             @default(true)
+
+  veteransBandId String?
+  veteransBand   VeteransBand? @relation(fields: [veteransBandId], references: [id])
+
+  pointEntries RankingPointEntry[]
+  events       TournamentEvent[]
+}
+
+// Veterans age bands, managed by the Technical Manager: any number of bands
+// (e.g. 35+, 45+, 55+, or 35-44), each with Singles and Doubles categories
+// for the genders it covers. Editing a band updates its categories.
+model VeteransBand {
+  id           String   @id @default(cuid())
+  name         String   @unique // e.g. "35+"
+  minAge       Int
+  maxAge       Int?
+  includeMen   Boolean  @default(true)
+  includeWomen Boolean  @default(true)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  categories RankingCategory[]
+}
+
+// How far a player got in a draw.
+enum FinishRound {
+  WINNER
+  RUNNER_UP
+  SEMI_FINAL
+  QUARTER_FINAL
+  ROUND_OF_16
+  ROUND_OF_32
+  ROUND_OF_64
+  ROUND_OF_128 // first-round losers in a 128 draw
+  QUALIFYING // lost in qualifying: history only, 0 points, never counted
+}
+
+// Round-robin positions map onto these stages (1st WINNER, 2nd RUNNER_UP,
+// 3-4 SEMI_FINAL, 5-8 QUARTER_FINAL); a mixed-format group exit gets the
+// stage before the first knockout round.
+
+// Points table: points for each grade and finishing round. Versioned: a
+// tournament uses the rules in force (latest effectiveFrom) at its start date.
+model PointsRule {
+  id            String          @id @default(cuid())
+  effectiveFrom DateTime        @db.Date
+  grade         TournamentGrade
+  finish        FinishRound
+  points        Int
+
+  @@unique([effectiveFrom, grade, finish])
+}
+
+// One row per player per tournament category, created only for approved
+// results: the player's history and the source of their ranking.
+model RankingPointEntry {
+  id                String          @id @default(cuid())
+  playerId          String
+  player            Player          @relation(fields: [playerId], references: [id])
+  tournamentId      String
+  tournament        Tournament      @relation(fields: [tournamentId], references: [id])
+  categoryCode      String
+  category          RankingCategory @relation(fields: [categoryCode], references: [code])
+  finish            FinishRound
+  // Copied from the tournament so the 52-week window is easy to query.
+  tournamentEndDate DateTime        @db.Date
+  basePoints        Int
+  bonusPoints       Int             @default(0) // e.g. mixed-format group wins
+  multiplier        Float           @default(1) // e.g. 0.75 small-draw reduction
+  points            Int // round((basePoints + bonusPoints) * multiplier)
+  awardedAt         DateTime        @default(now())
+
+  @@unique([playerId, tournamentId, categoryCode])
+  @@index([categoryCode, tournamentEndDate])
+}
