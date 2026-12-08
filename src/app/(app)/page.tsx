@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { requireStaff } from "@/lib/session";
 import { can } from "@/lib/roles";
 
 export default async function Dashboard() {
-  const user = await requireUser();
+  const user = await requireStaff();
   const [players, active, clubs, tournaments] = await Promise.all([
     prisma.player.count(),
     prisma.player.count({ where: { status: "ACTIVE" } }),

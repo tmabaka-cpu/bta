@@ -31,6 +31,7 @@ legend { font-weight: 600; padding: 0 .25rem; }
 
 .filters { display: flex; flex-wrap: wrap; gap: .5rem; }
 .filters input { min-width: 260px; }
+.filters input[type=checkbox], .filters input[type=date], .filters input[type=number] { min-width: 0; }
 
 .table { width: 100%; background: white; border: 1px solid var(--line); border-collapse: collapse; font-size: .93rem; }
 .table th { text-align: left; font-weight: 600; background: #eef1f4; }
@@ -44,3 +45,16 @@ legend { font-weight: 600; padding: 0 .25rem; }
 .stat { background: white; border: 1px solid var(--line); border-radius: .5rem; padding: .8rem 1.1rem; min-width: 180px; }
 .details { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem 1.5rem; background: white; border: 1px solid var(--line); border-radius: .5rem; padding: 1rem 1.25rem; }
 .details dt { font-size: .8rem; color: var(--muted); }
+
+.notice { background: #e3f4e8; border: 1px solid #a6d8b4; border-radius: .5rem; padding: .6rem 1rem; color: #1e6b34; }
+.card { background: white; border: 1px solid var(--line); border-radius: .5rem; padding: 1rem 1.25rem; }
+.flag-error { color: #9b1c14; }
+.flag-warning { color: #8a5a00; }
+.row-blocked { background: #fdf3f2; }
+.row-review { background: #fffaf0; }
+.bracket { display: flex; gap: 1.25rem; overflow-x: auto; padding-bottom: .5rem; }
+.bracket-round { display: flex; flex-direction: column; justify-content: space-around; min-width: 210px; gap: .5rem; }
+.bracket-match { background: white; border: 1px solid var(--line); border-radius: .4rem; font-size: .85rem; }
+.bracket-match > div { padding: .3rem .55rem; display: flex; justify-content: space-between; gap: .5rem; }
+.bracket-match > div + div { border-top: 1px solid var(--line); }
+.bracket-match .winner { font-weight: 600; }

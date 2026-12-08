@@ -6,7 +6,7 @@ import { resetPasswordAction, toggleActiveAction } from "./actions";
 
 export default async function UsersPage() {
   const me = await requirePermission("users:manage");
-  const users = await prisma.user.findMany({ orderBy: [{ role: "asc" }, { name: "asc" }] });
+  const users = await prisma.user.findMany({ where: { role: { not: "PLAYER" } }, orderBy: [{ role: "asc" }, { name: "asc" }] });
   return (
     <div className="space-y-6">
       <h1>Staff accounts</h1>
