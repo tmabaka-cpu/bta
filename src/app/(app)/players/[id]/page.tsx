@@ -4,27 +4,26 @@ import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/session";
 import { can } from "@/lib/roles";
 import { ageOn, FINISH_LABELS, ID_TYPE_LABELS } from "@/lib/botswana";
-import { flagPlayerEntries } from "@/lib/rankings/compute";
-import { getCategoryRanking } from "@/lib/rankings/queries";
+import { countsReason, playerStandings } from "@/lib/players/standings";
 import { competitionAge, effectiveAgeGroupLabel, isEligibleForCategory } from "@/lib/age-groups";
 import { deleteExternalRankingAction, setStatusAction } from "../actions";
 import { EXTERNAL_SYSTEM_LABELS, systemsFor } from "@/lib/external-rankings";
 import { ExternalRankingForm } from "./ExternalRankingForm";
-
-function countsReason(e: { counted: boolean; expired: boolean; agedOut: boolean; points: number; finish: string }) {
-  if (e.counted) return "Yes";
-  if (e.finish === "QUALIFYING") return "No, qualifying only";
-  if (e.points === 0) return "No, non-ranking event";
-  if (e.agedOut) return "No, no longer in this age group or division";
-  if (e.expired) return "No, older than 52 weeks";
-  return "No, outside best 6";
-}
+import { AccountPanel } from "./AccountPanel";
+import { Flash } from "../../tournaments/ui";
 
 const fmt = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function PlayerPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ error?: string; notice?: string }>;
+}) {
   const user = await requirePermission("players:view");
   const { id } = await params;
+  const sp = await searchParams;
   const p = await prisma.player.findUnique({
     where: { id },
     include: {
@@ -35,6 +34,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         include: { tournament: true, category: true },
         orderBy: { tournamentEndDate: "desc" },
       },
+      account: { include: { invitedBy: { select: { name: true } } } },
       externalRankings: { orderBy: [{ system: "asc" }, { ageGroup: "asc" }, { eventType: "asc" }] },
     },
   });
@@ -51,25 +51,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
     .map((c) => c.name.replace(/ Singles$/, ""));
 
   // Group history by category, flag what counts, and look up current rank.
-  const categories = [...new Set(p.rankingPoints.map((e) => e.categoryCode))].sort();
-  const standings = await Promise.all(
-    categories.map(async (code) => {
-      const raw = p.rankingPoints.filter((e) => e.categoryCode === code);
-      const agedOut = !isEligibleForCategory(p, raw[0].category, year);
-      const entries = flagPlayerEntries(raw.map((e) => ({ ...e, agedOut })));
-      const table = await getCategoryRanking(code);
-      const row = table.find((r) => r.playerId === p.id);
-      return {
-        code,
-        name: raw[0].category.name,
-        eventType: raw[0].category.eventType,
-        entries,
-        rank: row?.rank,
-        of: table.length,
-        total: row?.totalPoints ?? 0,
-      };
-    }),
-  );
+  const standings = await playerStandings(p.id, year);
 
   const info: [string, React.ReactNode][] = [
     ["Gender", p.gender === "MALE" ? "Male" : "Female"],
@@ -123,6 +105,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           )}
         </div>
       </div>
+
+      <Flash error={sp.error} notice={sp.notice} />
 
       <section>
         <h2>Current ranking</h2>
@@ -218,6 +202,18 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           {p.updatedBy && ` by ${p.updatedBy.name}`}.
         </p>
       </section>
+
+      {can(user.role, "accounts:invite") && (
+        <section id="account">
+          <h2>Player portal account</h2>
+          <AccountPanel
+            playerId={p.id}
+            playerEmail={p.email}
+            playerActive={p.status === "ACTIVE"}
+            account={p.account}
+          />
+        </section>
+      )}
 
       <section>
         <h2>Tournament history</h2>

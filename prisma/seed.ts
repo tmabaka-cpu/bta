@@ -149,7 +149,18 @@ async function main() {
   });
 }
 
+// A sample player portal login for the first sample player (dev only).
+async function samplePlayerAccount() {
+  const first = await prisma.player.findFirst({ orderBy: { code: "asc" } });
+  if (!first || (await prisma.user.findUnique({ where: { email: "player@bta.local" } }))) return;
+  const passwordHash = await bcrypt.hash(process.env.SEED_PASSWORD ?? "ChangeMe123!", 12);
+  await prisma.user.create({
+    data: { email: "player@bta.local", name: `${first.firstName} ${first.lastName}`, role: "PLAYER", playerId: first.id, passwordHash },
+  });
+}
+
 main()
+  .then(samplePlayerAccount)
   .then(() => prisma.$disconnect())
   .catch(async (e) => {
     console.error(e);

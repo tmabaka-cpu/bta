@@ -8,10 +8,11 @@ export async function loginAction(_prev: string | undefined, formData: FormData)
     await signIn("credentials", {
       email: formData.get("email"),
       password: formData.get("password"),
+      // Middleware sends player accounts on to /me.
       redirectTo: "/",
     });
   } catch (e) {
-    if (e instanceof AuthError) return "Wrong email or password, or the account is disabled.";
+    if (e instanceof AuthError) return "Wrong email, player code or password, or the account is not active yet.";
     throw e;
   }
 }
