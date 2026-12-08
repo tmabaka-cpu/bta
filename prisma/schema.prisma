@@ -140,7 +140,7 @@ model ExternalRanking {
   playerId String
   player   Player                @relation(fields: [playerId], references: [id], onDelete: Cascade)
   system   ExternalRankingSystem
-  // CAT only: "U12", "U14", "U16" or "U18"; empty for the other systems.
+  // CAT only: "U12", "U14" or "U16"; empty for the other systems.
   ageGroup  String    @default("")
   eventType EventType @default(SINGLES)
   rank      Int

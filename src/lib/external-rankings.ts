@@ -9,8 +9,8 @@ export const EXTERNAL_SYSTEM_LABELS: Record<ExternalRankingSystem, string> = {
   ITF_WHEELCHAIR: "ITF Wheelchair",
 };
 
-// ASSUMPTION: CAT publishes junior lists by these age groups.
-export const CAT_AGE_GROUPS = ["U12", "U14", "U16", "U18"] as const;
+// CAT junior ranking age groups (confirmed by Thabiso: CAT has no U18 list).
+export const CAT_AGE_GROUPS = ["U12", "U14", "U16"] as const;
 
 export const externalRankingSchema = z
   .object({
