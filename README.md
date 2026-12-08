@@ -61,7 +61,7 @@ Defined in `src/lib/roles.ts`.
 - Wheelchair tennis: wheelchair player flag, division (Men's/Women's or
   Quad) and classification status (pending, or confirmed by the Technical
   Manager or Admin).
-- Other rankings: CAT (Tennis Africa) by age group (U12-U18, several allowed),
+- Other rankings: CAT (Tennis Africa) by age group (U12, U14, U16; several allowed),
   World Tennis Junior (ITF), ATP (men), WTA (women), ITF Wheelchair; each with
   rank, optional points, list date, singles or doubles.
 - Status: active, inactive, suspended. Created/updated by and when.

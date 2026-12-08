@@ -37,6 +37,10 @@ describe("wheelchair eligibility", () => {
 describe("external rankings", () => {
   it("requires a CAT age group and drops it for other systems", () => {
     expect(externalRankingSchema.safeParse({ system: "CAT", rank: "5", asOf: "2026-11-30" }).success).toBe(false);
+    // CAT has no U18 ranking.
+    expect(
+      externalRankingSchema.safeParse({ system: "CAT", ageGroup: "U18", rank: "5", asOf: "2026-11-30" }).success,
+    ).toBe(false);
     const ok = externalRankingSchema.parse({ system: "CAT", ageGroup: "U14", rank: "5", asOf: "2026-11-30" });
     expect(ok).toMatchObject({ ageGroup: "U14", eventType: "SINGLES", rank: 5, points: null });
     const atp = externalRankingSchema.parse({ system: "ATP", ageGroup: "U14", rank: "900", points: "12", asOf: "2026-11-30" });
