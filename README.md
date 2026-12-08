@@ -30,6 +30,7 @@ change them before any real use):
 | tech@bta.local | Technical Manager |
 | tm@bta.local | Tournament Manager |
 | referee@bta.local | Referee |
+| player@bta.local | Player (sample player BTA00001; can also sign in with the code) |
 
 Tests: `npm test`.
 
@@ -43,6 +44,8 @@ Tests: `npm test`.
 | Change player status | ✓ | ✓ | | |
 | Manage veterans bands | ✓ | ✓ | | |
 | Manage staff accounts | ✓ | | | |
+| Invite / disable player accounts | ✓ | ✓ | | |
+| Approve online entry requests | ✓ | ✓ | ✓ | |
 
 Defined in `src/lib/roles.ts`.
 
@@ -149,3 +152,10 @@ Defined in `src/lib/roles.ts`.
     seeds are set). Doubles pairs rank by combined points.
   - The lot number (random seed) is stored, so a draw can be reproduced.
     Lock a draw when play starts.
+
+## Player accounts (player portal)
+
+- A player account is linked to exactly one player master file. Players sign in with their email or BTA code and only reach `/me`: their own file (ID number partly hidden), history, current ranking, other rankings, ranking lists for their categories (name, code, club, points only) and online entries. Staff can't open `/me` and players can't open staff pages (`src/auth.config.ts`); portal pages always read the player from the session, never from the URL (`requirePlayer` in `src/lib/session.ts`).
+- Accounts are created by invitation: Admin or Technical Manager opens a player file and sends an invite (or bulk-invites from **Player accounts**). The email link (7 days) lets the player set a password. "Forgot password" sends a 1-hour reset link and answers the same whether or not the account exists. Tokens are stored hashed (`src/lib/accounts`).
+- Emails go through Resend's HTTP API when `RESEND_API_KEY` is set; otherwise they are printed to the server log. Set `APP_URL` so links point at the right host.
+- Online entries: on a tournament page, turn on **Take online entries**, optionally set a last day (default: the day before the start) and whether eligible entries are accepted without approval. Requests get the same checks as staff entries and imports (age group, gender, wheelchair, status, already entered). Doubles requests name the partner's BTA code. A Tournament Manager approves (creates the entry, source ONLINE) or rejects with a reason; the player is emailed either way and sees the result under **Tournaments**. Players can withdraw a request before it is decided. Code: `src/lib/tournaments/entry-requests.ts`.

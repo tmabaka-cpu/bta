@@ -35,7 +35,7 @@ export async function toggleActiveAction(id: string) {
   const me = await requirePermission("users:manage");
   if (id === me.id) return; // cannot lock yourself out
   const u = await prisma.user.findUnique({ where: { id } });
-  if (!u) return;
+  if (!u || u.role === "PLAYER") return; // player accounts: /accounts
   await prisma.user.update({ where: { id }, data: { active: !u.active } });
   revalidatePath("/users");
 }
@@ -44,6 +44,6 @@ export async function resetPasswordAction(id: string, formData: FormData) {
   await requirePermission("users:manage");
   const pw = String(formData.get("password") ?? "");
   if (pw.length < 10) return;
-  await prisma.user.update({ where: { id }, data: { passwordHash: await bcrypt.hash(pw, 12) } });
+  await prisma.user.update({ where: { id, role: { not: "PLAYER" } }, data: { passwordHash: await bcrypt.hash(pw, 12) } });
   revalidatePath("/users");
 }

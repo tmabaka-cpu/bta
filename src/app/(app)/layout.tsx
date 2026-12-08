@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { signOut } from "@/auth";
-import { requireUser } from "@/lib/session";
+import { requireStaff } from "@/lib/session";
 import { can, ROLE_LABELS } from "@/lib/roles";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
+  const user = await requireStaff();
   return (
     <div className="min-h-screen">
       <header className="border-b border-[var(--line)] bg-white">
@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/tournaments">Tournaments</Link>
             <Link href="/rankings">Rankings</Link>
             {can(user.role, "settings:edit") && <Link href="/settings">Age groups</Link>}
+            {can(user.role, "accounts:invite") && <Link href="/accounts">Player accounts</Link>}
             {can(user.role, "users:manage") && <Link href="/users">Staff accounts</Link>}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">

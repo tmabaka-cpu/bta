@@ -18,6 +18,7 @@ import {
   setSeeds,
   TournamentError,
 } from "@/lib/tournaments/service";
+import { approveRequest, rejectRequest } from "@/lib/tournaments/entry-requests";
 
 const eventPath = (tournamentId: string, eventId: string) => `/tournaments/${tournamentId}/events/${eventId}`;
 
@@ -191,5 +192,39 @@ export async function seedFromRankingsAction(tournamentId: string, eventId: stri
     const settings = drawSchema.parse(raw);
     const n = await seedFromRankings(eventId, settings);
     return n ? `${n} seed${n === 1 ? "" : "s"} set from the current rankings` : "No entries are ranked yet, so nobody is seeded";
+  });
+}
+
+// ---------- Online entries from the player portal ----------
+
+const onlineEntriesSchema = z.object({
+  onlineEntries: z.literal("on").optional().transform(Boolean),
+  autoAcceptEntries: z.literal("on").optional().transform(Boolean),
+  entryDeadline: z.union([z.literal(""), dateField]).transform((v) => (v === "" ? null : v)),
+});
+
+export async function setOnlineEntriesAction(tournamentId: string, formData: FormData) {
+  await requirePermission("tournaments:manage");
+  await guarded(`/tournaments/${tournamentId}`, async () => {
+    const data = onlineEntriesSchema.parse(Object.fromEntries(formData));
+    const t = await prisma.tournament.findUniqueOrThrow({ where: { id: tournamentId } });
+    if (data.entryDeadline && data.entryDeadline > t.startDate) {
+      throw new TournamentError("The entry deadline must be on or before the start date");
+    }
+    await prisma.tournament.update({ where: { id: tournamentId }, data });
+    return data.onlineEntries ? "Online entries are open" : "Online entries are closed";
+  });
+}
+
+export async function approveRequestAction(tournamentId: string, requestId: string) {
+  const me = await requirePermission("entries:review");
+  await guarded(`/tournaments/${tournamentId}`, async () => `Entered ${await approveRequest(requestId, me.id)}`);
+}
+
+export async function rejectRequestAction(tournamentId: string, requestId: string, formData: FormData) {
+  const me = await requirePermission("entries:review");
+  await guarded(`/tournaments/${tournamentId}`, async () => {
+    await rejectRequest(requestId, me.id, String(formData.get("reason") ?? ""));
+    return "Request rejected; the player has been told";
   });
 }

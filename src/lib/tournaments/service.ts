@@ -1,4 +1,4 @@
-import { Prisma, type DrawFormat } from "@prisma/client";
+import { Prisma, type DrawFormat, type EntrySource } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getCategoryRanking } from "@/lib/rankings/queries";
 import {
@@ -26,7 +26,7 @@ export class TournamentError extends Error {}
 /** A random 31-bit seed for the draw's lot, stored so the draw can be reproduced. */
 export const newRandomSeed = () => Math.floor(Math.random() * 2 ** 31);
 
-async function loadEvent(eventId: string) {
+export async function loadEvent(eventId: string) {
   const event = await prisma.tournamentEvent.findUnique({
     where: { id: eventId },
     include: { tournament: true, category: true },
@@ -173,9 +173,36 @@ export async function discardImport(importId: string) {
  * Add one player (singles) or one pair (doubles) by BTA code, with the same
  * checks as an import.
  */
-export async function addEntryByCode(eventId: string, code: string, seed: number | null, partnerCode?: string) {
+export async function addEntryByCode(
+  eventId: string,
+  code: string,
+  seed: number | null,
+  partnerCode?: string,
+  source: EntrySource = "MANUAL",
+) {
   const event = await loadEvent(eventId);
   assertEntriesEditable(event);
+  const [player, partner] = await checkEntryByCode(event, code, partnerCode);
+  await prisma.$transaction(async (tx) => {
+    await tx.tournamentEntry.create({
+      data: { eventId, playerId: player.id, partnerId: partner?.id ?? null, seed, source },
+    });
+    await clearDraw(tx, eventId);
+  });
+  return [player, partner].filter(Boolean).map((p) => `${p!.code} ${p!.firstName} ${p!.lastName}`).join(" and ");
+}
+
+/**
+ * The checks an import applies (exists, active, age, gender, wheelchair,
+ * already entered), for one player or pair. Throws TournamentError with
+ * every blocking problem; returns [player, partner?].
+ */
+export async function checkEntryByCode(
+  event: Awaited<ReturnType<typeof loadEvent>>,
+  code: string,
+  partnerCode?: string,
+) {
+  const eventId = event.id;
   const rules = categoryRules(event.category);
   const codes = [code, ...(rules.doubles ? [partnerCode ?? ""] : [])].map((c) => c.trim().toUpperCase());
   if (rules.doubles && !codes[1]) throw new TournamentError("Doubles needs the partner's BTA code too");
@@ -194,14 +221,7 @@ export async function addEntryByCode(eventId: string, code: string, seed: number
       .map((f) => (rules.doubles ? `${r.player?.code ?? r.row.code}: ${f.message}` : f.message)),
   );
   if (blocking.length) throw new TournamentError(blocking.join(". "));
-  const [player, partner] = codes.map((c) => players.find((p) => p.code === c)!);
-  await prisma.$transaction(async (tx) => {
-    await tx.tournamentEntry.create({
-      data: { eventId, playerId: player.id, partnerId: partner?.id ?? null, seed, source: "MANUAL" },
-    });
-    await clearDraw(tx, eventId);
-  });
-  return [player, partner].filter(Boolean).map((p) => `${p!.code} ${p!.firstName} ${p!.lastName}`).join(" and ");
+  return codes.map((c) => players.find((p) => p.code === c)!) as [(typeof players)[number], (typeof players)[number]?];
 }
 
 export async function removeEntry(entryId: string) {

@@ -31,6 +31,7 @@ legend { font-weight: 600; padding: 0 .25rem; }
 
 .filters { display: flex; flex-wrap: wrap; gap: .5rem; }
 .filters input { min-width: 260px; }
+.filters input[type=checkbox], .filters input[type=date], .filters input[type=number] { min-width: 0; }
 
 .table { width: 100%; background: white; border: 1px solid var(--line); border-collapse: collapse; font-size: .93rem; }
 .table th { text-align: left; font-weight: 600; background: #eef1f4; }
